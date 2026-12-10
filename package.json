@@ -1,6 +1,6 @@
 {
   "name": "dsh-context-mode",
-  "version": "0.5.3-fork.1",
+  "version": "0.5.3-fork.3",
   "description": "Fork of 52sujiu/dsh-context-mode with DSH compatibility fixes.",
   "keywords": [
     "dsh",

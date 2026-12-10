@@ -4,7 +4,7 @@
 
 1. `systemPrompt.section` 的 `order` 不再直接信任 `getSectionOrder('TOOL_CORDIS')`；当前 DSH 内核返回非有限值时会依次回退到 `TOOL` / `TOOLS`，最后用 `5000`，避免整段插件因 section order 失败而 inactive。
 2. 保留上游包名和 Cordis bundle id `dsh-context-mode`，本机 profile 用 link 方式覆盖安装。
-3. 默认继续禁用维护型工具 `ctx_doctor` / `ctx_insight` / `ctx_stats`，降低 schema 固定税。
+3. 默认只启用 Freehand 日常四件套 `ctx_execute` / `ctx_batch_execute` / `ctx_index` / `ctx_search`，降低 schema 固定税。
 
 上游说明见下文。
 
@@ -14,13 +14,12 @@
 [![license](https://img.shields.io/npm/l/dsh-context-mode)](./LICENSE)
 
 `dsh-context-mode` exposes a self-contained context-mode server as native
-DeepSeek Harness tools. It registers the full `ctx_*` catalog at runtime and
+DeepSeek Harness tools. It registers a small daily `ctx_*` set at runtime and
 adds model-facing routing guidance, so dsh-TUI can use sandboxed execution,
-indexing, FTS5 retrieval, and web fetching without a second MCP client. It also
-registers the eight user-invocable skills from the upstream package, so the
-DSH skill surface includes `/context-mode`, `/ctx-index`, `/ctx-purge`,
-`/ctx-search`, and `/ctx-upgrade`; the diagnostics, analytics, and statistics
-skills are off by default with their tools.
+indexing, and FTS5 retrieval without a second MCP client. By default it
+registers three user-invocable skills — `/context-mode`, `/ctx-index`, and
+`/ctx-search`; diagnostics, purge, analytics, stats, upgrade, and web-fetch
+skills stay off with their tools.
 
 > **Part of a pair.** This is the *tool* half: the `ctx_*` tools, plus the
 > archiver that files each compaction's transcript into the knowledge base.
@@ -75,9 +74,10 @@ dsh plugin --profile dsh-tui remove dsh-context-mode
 ```
 
 The npm package ships a prebuilt `vendor/context-mode/server.bundle.mjs`, so no
-build step runs at install time. The bundled `skills/context-mode/SKILL.md` is
-registered with DSH's skill registry when the profile provides the `skills`
-service, so it should appear in `/skills` after a restart.
+build step runs at install time. The bundled skills are registered with DSH's
+skill registry when the profile provides the `skills` service and their tools
+are enabled; with defaults, `/context-mode`, `/ctx-index`, and `/ctx-search`
+should appear in `/skills` after a restart.
 
 ## Configuration
 
@@ -113,8 +113,8 @@ skills are suppressed with them, since a skill that teaches a model to call an
 unregistered tool helps nobody.
 
 Measured catalog size: all eleven tools are 17,085 description characters plus
-10,018 schema characters; the four-tool daily set keeps 10,478 description
-characters and 5,507 schema characters.
+10,018 schema characters; the four-tool daily set reduces schema tax to 5,507
+characters. Routing hints live once in the system prompt, not once per tool.
 
 The tools behind `disabledTools` stay in the vendored engine; only their DSH
 registration is skipped. Set `disabledTools: []` to restore all eleven.
@@ -133,9 +133,8 @@ Context-mode analysis, indexing, search, and diagnostics tools are marked concur
 `ctx_batch_execute` additionally parallelizes its own command batch through its `concurrency` parameter.
 
 Four of the eleven `ctx_*` capabilities are exposed on DSH by default —
-`ctx_execute`, `ctx_execute_file`, `ctx_batch_execute`, `ctx_fetch_and_index`,
-`ctx_index`, `ctx_search`, `ctx_upgrade`, and `ctx_purge`. `ctx_stats`,
-`ctx_doctor`, and `ctx_insight` are held back by `disabledTools` (see
+`ctx_execute`, `ctx_batch_execute`, `ctx_index`, and `ctx_search`. The other
+seven capabilities are held back by `disabledTools` (see
 [Configuration](#configuration)). Each registered tool carries DSH-specific
 routing guidance in its
 description, and the plugin injects a routing section plus a bundled
@@ -203,6 +202,15 @@ independent — install both for the full path.
 
 See [dsh-context-mode-compaction](https://www.npmjs.com/package/dsh-context-mode-compaction)
 for the checkpoint format, the tuning constants, and the preset wiring.
+
+## Deferred tools
+
+Native DSH packages installed on this machine do not expose a deferred-tool or
+`tool_search` registration API. The only local option found is the third-party
+`@yilinxiao/dsh-mcp-lazy` bridge, whose public evidence is token-savings only;
+it lacks task-quality data and would add a second routing layer. This fork keeps
+the small fixed four-tool set instead. Details:
+[`docs/DEFERRED-TOOL-INVESTIGATION.md`](./docs/DEFERRED-TOOL-INVESTIGATION.md).
 
 ## Development
 
