@@ -88,7 +88,7 @@ The default patch starts the bridge with:
 - the current working directory as the project directory
 - `~/.dsh/context-mode` as the isolated database root
 - a 60-second initialize and tool-catalog timeout
-- `disabledTools: [ctx_doctor, ctx_insight, ctx_stats]`
+- `disabledTools: [ctx_doctor, ctx_execute_file, ctx_fetch_and_index, ctx_insight, ctx_purge, ctx_stats, ctx_upgrade]`
 
 Override the row's `config` in a profile patch when needed:
 
@@ -100,16 +100,21 @@ Override the row's `config` in a profile patch when needed:
     projectDir: /absolute/path/to/worktree
     storageDir: /absolute/path/to/context-mode-data
     handshakeTimeoutMs: 120000
-    disabledTools: []          # opt the maintenance tools back in
+    disabledTools: []          # opt every tool back in (eleven total)
 ```
 
 ### Why some tools are off by default
 
 Every registered tool ships its full schema on every request, so a tool nobody
-calls is a permanent token tax. `ctx_doctor`, `ctx_insight`, and `ctx_stats`
-report on context-mode itself rather than on the user's work — a human runs
-them deliberately. Their skills are suppressed with them, since a skill that
-teaches a model to call an unregistered tool helps nobody.
+calls is a permanent token tax. The daily set follows Freehand's instruction:
+`ctx_execute`, `ctx_batch_execute`, `ctx_index`, and `ctx_search`. The remaining
+tools stay in the vendored engine and can be opted back in explicitly. Their
+skills are suppressed with them, since a skill that teaches a model to call an
+unregistered tool helps nobody.
+
+Measured catalog size: all eleven tools are 17,085 description characters plus
+10,018 schema characters; the four-tool daily set keeps 10,478 description
+characters and 5,507 schema characters.
 
 The tools behind `disabledTools` stay in the vendored engine; only their DSH
 registration is skipped. Set `disabledTools: []` to restore all eleven.
@@ -127,7 +132,7 @@ when the Cordis plugin is disposed.
 Context-mode analysis, indexing, search, and diagnostics tools are marked concurrency-safe so independent model tool calls may overlap. `ctx_insight`, `ctx_purge`, and `ctx_upgrade` remain exclusive because they open external UI or mutate installation and stored data.
 `ctx_batch_execute` additionally parallelizes its own command batch through its `concurrency` parameter.
 
-Eight of the eleven `ctx_*` capabilities are exposed on DSH by default —
+Four of the eleven `ctx_*` capabilities are exposed on DSH by default —
 `ctx_execute`, `ctx_execute_file`, `ctx_batch_execute`, `ctx_fetch_and_index`,
 `ctx_index`, `ctx_search`, `ctx_upgrade`, and `ctx_purge`. `ctx_stats`,
 `ctx_doctor`, and `ctx_insight` are held back by `disabledTools` (see
