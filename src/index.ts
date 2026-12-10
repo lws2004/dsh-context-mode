@@ -235,11 +235,13 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     await bridge.initialize(resolved.handshakeTimeoutMs)
     const catalog = await bridge.listTools(resolved.handshakeTimeoutMs)
     const systemPrompt = ctx.get('systemPrompt', false) as SystemPrompt | undefined
+    let registeredTools = 0
     for (const tool of catalog) {
       if (disposed) return
       if (resolved.disabledTools.has(tool.name)) continue
       try {
         disposers.push(tools.register(toDefinition(tool, bridge)))
+        registeredTools += 1
       } catch (error) {
         ctx.logger.warn(`dsh-context-mode: skipped tool ${tool.name}: ${errorMessage(error)}`)
       }
@@ -253,7 +255,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
         }))
       }
     }
-    ctx.logger.info(`dsh-context-mode: registered ${disposers.length} context-mode tools`)
+    ctx.logger.info(`dsh-context-mode: registered ${registeredTools} context-mode tools (${disposers.length} disposers)`)
   } catch (error) {
     client?.shutdown()
     ctx.logger.warn(`dsh-context-mode: bridge unavailable; plugin is inactive (${errorMessage(error)})`)
