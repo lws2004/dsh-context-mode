@@ -1,3 +1,13 @@
+# dsh-context-mode
+
+本机 fork，基线为 `52sujiu/dsh-context-mode@0.5.3`。修复点：
+
+1. `systemPrompt.section` 的 `order` 不再直接信任 `getSectionOrder('TOOL_CORDIS')`；当前 DSH 内核返回非有限值时会依次回退到 `TOOL` / `TOOLS`，最后用 `5000`，避免整段插件因 section order 失败而 inactive。
+2. 保留上游包名和 Cordis bundle id `dsh-context-mode`，本机 profile 用 link 方式覆盖安装。
+3. 默认继续禁用维护型工具 `ctx_doctor` / `ctx_insight` / `ctx_stats`，降低 schema 固定税。
+
+上游说明见下文。
+
 # context-mode for DSH
 
 [![npm](https://img.shields.io/npm/v/dsh-context-mode)](https://www.npmjs.com/package/dsh-context-mode)

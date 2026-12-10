@@ -240,7 +240,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       if (systemPrompt !== undefined) {
         disposers.push(systemPrompt.section({
           name: 'dsh-context-mode:routing',
-          order: systemPrompt.getSectionOrder('TOOL_CORDIS'),
+          order: resolveRoutingSectionOrder(systemPrompt),
           text: ({ scope }) => tools.get('ctx_execute', scope) === undefined ? '' : ROUTING_TEXT,
         }))
       }
@@ -336,6 +336,26 @@ function renderMcpContent(result: McpCallResult): string {
     .join('\n')
   if (text.length > 0) return text
   return result.content === undefined ? '' : JSON.stringify(result.content)
+}
+
+/**
+ * Resolve a finite section order across DSH kernel versions.
+ *
+ * Upstream 0.5.3 passed `getSectionOrder('TOOL_CORDIS')` directly. Some newer
+ * kernels no longer expose that symbolic section and return Infinity/undefined,
+ * which makes section registration throw and leaves the whole bridge inactive.
+ */
+function resolveRoutingSectionOrder(systemPrompt: SystemPrompt): number {
+  const candidates = ['TOOL_CORDIS', 'TOOL', 'TOOLS'] as const
+  for (const candidate of candidates) {
+    try {
+      const value = systemPrompt.getSectionOrder(candidate)
+      if (typeof value === 'number' && Number.isFinite(value)) return value
+    } catch {
+      // Try the next symbolic section.
+    }
+  }
+  return 5000
 }
 
 function resolveServerScript(configuredPath: string): string {

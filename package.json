@@ -1,9 +1,10 @@
 {
   "name": "dsh-context-mode",
-  "version": "0.5.3",
-  "description": "Expose context-mode MCP tools as native DeepSeek Harness tools",
+  "version": "0.5.3-fork.1",
+  "description": "Fork of 52sujiu/dsh-context-mode with DSH compatibility fixes.",
   "keywords": [
     "dsh",
+    "dsh-context-mode",
     "dsh-tui",
     "context-mode",
     "mcp",
@@ -15,7 +16,7 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/52sujiu/dsh-context-mode.git"
+    "url": "https://github.com/lws2004/dsh-context-mode.git"
   },
   "main": "lib/types/index.js",
   "types": "lib/types/index.d.ts",
@@ -73,5 +74,6 @@
     "@deepseek-ai/dsh-tools": "^0.1.5-rc.2",
     "@types/node": "^22.0.0",
     "typescript": "^6.0.3"
-  }
+  },
+  "homepage": "https://github.com/lws2004/dsh-context-mode#readme"
 }
