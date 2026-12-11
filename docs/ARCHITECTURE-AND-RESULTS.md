@@ -36,11 +36,10 @@
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  dsh-context-mode  (0.5.1)          ← 工具层                 │
+│  dsh-context-mode  (0.5.4-fork.4)          ← 工具层                 │
 │                                                             │
-│  · MCP 桥接，暴露 11 个 ctx_* 工具                           │
+│  · MCP 桥接，暴露 9 个 vendored ctx_* 工具，默认注册 4 个                           │
 │  · precompact：压缩前把 transcript 归档进知识库              │
-│  · session-memory：每轮注入 <active_memory> 导航             │
 │  · CJK 分词（trigram 索引，中文可检索）                      │
 │  · 路由引导（skill + 工具描述 + system prompt 段）           │
 ├─────────────────────────────────────────────────────────────┤
@@ -66,7 +65,7 @@
           │
           ▼
    ┌──────────────┐
-   │ 路由引导      │  system prompt 段 + 11 个工具描述前缀
+   │ 路由引导      │  system prompt 段 + 9 个 vendored 工具描述前缀
    │              │  + bundled skill（模型可显式加载）
    └──────┬───────┘
           │  模型决定用 ctx_* 而不是裸 Bash
@@ -97,15 +96,6 @@
    │  工具结果:  从不复制，只留一行查询索引  │
    │  总量>40万字符: 从最老的整条丢弃       │
    └──────┬───────────────────────────────┘
-          │
-          ▼
-   ┌──────────────────────────────────────┐
-   │ 压缩后：session-memory 注入导航        │
-   │  <active_memory>                     │
-   │    <resume_snapshot seq="N">         │
-   │      三个 source 标签 + 查询提示       │
-   │    </resume_snapshot>                │
-   └──────────────────────────────────────┘
 ```
 
 ### 3.2 归档三层
@@ -403,22 +393,6 @@ if (navigation !== undefined) lines.push(navigation)
 
 `state` 只用来判断**要不要重建**（省计算），不能用来判断**要不要输出**。
 
-### 6.4 测试是无效的，差点骗过自己
-
-写完修复后测试 **9/9 全绿**。但把 bug 放回去重跑 —— **还是全绿**。
-
-原因：测试里每次 `render()` 都重新 `installSessionMemory`，
-内部的 `WeakMap` 随之重置，`state.navigation` 永远是 `undefined`，
-那个错误条件**恒真**。
-
-真实环境 `install()` 只调用一次。改成持久 session + 持久 renderer 后，
-反证才失败在正确的那条用例上：
-
-```
-A) 修复后：9/9 通过
-B) 放回旧逻辑：✖ navigation survives a growing event log across many turns
-```
-
 > **规则：每个新测试必须先证明它能失败，否则它什么都没测到。**
 
 ### 6.5 在 ESM 里用 `require`
@@ -445,7 +419,7 @@ B) 放回旧逻辑：✖ navigation survives a growing event log across many tur
 
 | 包 | 版本 | 说明 |
 |---|---|---|
-| `dsh-context-mode` | **0.5.1** | 工具层，`latest` |
+| `dsh-context-mode` | **0.5.4-fork.4** | 工具层，`latest` |
 | `dsh-context-mode-compaction` | **0.1.0** | 策略层 |
 
 安装：
@@ -467,7 +441,7 @@ npm i dsh-context-mode dsh-context-mode-compaction
 
 ```
 npm run verify
-  工具包  ✓ build   ✓ build:server   ✓ smoke   ✓ 9/9 navigation tests
+  工具包  ✓ build   ✓ build:server   ✓ smoke   ✓ 10/10 navigation tests
   策略包  ✓ build   ✓ smoke   ✓ test:wrapping   ✓ test:manual-range
           ✓ test:pointers  12/12 archive-pointer tests
 ```
@@ -482,13 +456,12 @@ npm run verify
 `clipNotice` 接受多层、**被裁的助手条目必须同时列出 finding 与 narrative**、
 被裁的用户条目只列 constraint。
 
-### 11 个工具全部保留
+### 9 个 vendored 工具全部保留
 
 ```
-ctx_execute      ctx_execute_file   ctx_index
-ctx_search       ctx_fetch_and_index  ctx_batch_execute
-ctx_stats        ctx_doctor         ctx_upgrade
-ctx_purge        ctx_insight
+ctx_execute      ctx_index          ctx_batch
+ctx_search       ctx_stats          ctx_doctor
+ctx_upgrade      ctx_purge          ctx_resume
 ```
 
 ---
@@ -520,15 +493,13 @@ ctx_purge        ctx_insight
 ```
 dsh-context-mode/                    工具层
 ├── src/
-│   ├── index.ts              插件入口、11 个工具、路由注入
+│   ├── index.ts              插件入口、9 个 vendored 工具、路由注入
 │   ├── mcp-client.ts         MCP 桥接
 │   ├── precompact.ts         压缩前归档 → 三层
-│   ├── session-memory.ts     每轮注入 <active_memory> 导航
 │   ├── routing.ts            路由规则
 │   ├── output-containment.ts 大输出拦截
 │   └── cjk.ts                中文分词
 ├── scripts/
-│   ├── verify-session-memory.mjs   9 条行为测试
 │   ├── smoke.mjs
 │   └── cleanup-injected.mjs
 ├── skills/context-mode/      模型可加载的规则集

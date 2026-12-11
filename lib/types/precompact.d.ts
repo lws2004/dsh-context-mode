@@ -39,6 +39,8 @@ export interface PrecompactOptions {
     readonly enabled?: boolean;
     /** Maximum characters archived per layer, guarding against a huge transcript. */
     readonly maxCharsPerLayer?: number;
+    /** Maximum queued flushes before the oldest session is archived synchronously. */
+    readonly maxQueuedFlushes?: number;
 }
 interface SessionEventLike {
     readonly type: string;

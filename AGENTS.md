@@ -1,7 +1,7 @@
 # AGENTS.md — working notes for this repository
 
 This folder is the `dsh-context-mode` plugin: a DSH adapter that exposes the
-vendored context-mode engine as 11 `ctx_*` tools, archives the transcript before
+vendored context-mode engine as 9 `ctx_*` tools (4 registered by default), archives the transcript before
 compaction, and injects a resume navigation block.
 
 `docs/ARCHITECTURE-AND-RESULTS.md` explains the design and the measured results.
@@ -320,7 +320,6 @@ src/
   index.ts               plugin entry, 11 tools, routing injection
   mcp-client.ts          MCP bridge
   precompact.ts          pre-compaction archiving → three layers
-  session-memory.ts      per-turn <active_memory> navigation
   routing.ts             routing rules
   output-containment.ts  large-output interception
   cjk.ts                 CJK segmentation

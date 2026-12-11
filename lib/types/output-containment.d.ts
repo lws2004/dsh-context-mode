@@ -16,6 +16,12 @@ export interface OutputContainmentOptions {
     readonly maxResultBytes?: number;
     /** Directory receiving spilled payloads. */
     readonly spillDir?: string;
+    /** Query keywords used to order the saved excerpt around likely hits. */
+    readonly queries?: readonly string[];
+    /** Tool names whose results are never rewritten. */
+    readonly keepTools?: readonly string[];
+    /** Optional indexer; when present the spill is indexed for ctx_search. */
+    readonly index?: (path: string, source: string, signal: AbortSignal) => Promise<void>;
 }
 interface SpillRecord {
     readonly path: string;

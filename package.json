@@ -1,6 +1,6 @@
 {
   "name": "dsh-context-mode",
-  "version": "0.5.4-fork.3",
+  "version": "0.5.4-fork.4",
   "description": "Fork of 52sujiu/dsh-context-mode with DSH compatibility fixes.",
   "keywords": [
     "dsh",
@@ -31,7 +31,13 @@
   "files": [
     "lib",
     "scripts/cleanup-injected.mjs",
-    "skills",
+    "skills/context-mode/SKILL.md",
+    "skills/ctx-doctor/SKILL.md",
+    "skills/ctx-index/SKILL.md",
+    "skills/ctx-purge/SKILL.md",
+    "skills/ctx-search/SKILL.md",
+    "skills/ctx-stats/SKILL.md",
+    "skills/ctx-upgrade/SKILL.md",
     "vendor/context-mode/LICENSE",
     "vendor/context-mode/src",
     "cordis.patch.yml",
@@ -46,8 +52,8 @@
   "scripts": {
     "build": "node scripts/patch-vendor-dsh-adapter.mjs && tsc -p tsconfig.json",
     "smoke": "node scripts/smoke.mjs",
-    "test": "node --test scripts/verify-session-memory.mjs",
-    "verify": "pnpm build && pnpm smoke && pnpm test",
+    "verify:vendor": "node scripts/verify-vendor-adapter.mjs",
+    "verify": "pnpm build && pnpm verify:vendor && pnpm smoke",
     "clean": "node -e \"require('node:fs').rmSync('lib', { recursive: true, force: true })\""
   },
   "dsh": {
@@ -59,18 +65,19 @@
     "@deepseek-ai/schemastery": "^3.18.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.2",
-    "@deepseek-ai/dsh-llm": "^0.1.5-rc.2",
-    "@deepseek-ai/dsh-system-prompt": "^0.1.5-rc.2",
-    "@deepseek-ai/dsh-tools": "^0.1.5-rc.2"
+    "@deepseek-ai/cordis": "4.2.0-alpha.2",
+    "@deepseek-ai/dsh-llm": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-system-prompt": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.3"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.0.2",
-    "@deepseek-ai/dsh-agent": "0.1.5-rc.2",
-    "@deepseek-ai/dsh-llm": "^0.1.5-rc.2",
-    "@deepseek-ai/dsh-skill": "^0.1.5-rc.2",
-    "@deepseek-ai/dsh-system-prompt": "^0.1.5-rc.2",
-    "@deepseek-ai/dsh-tools": "^0.1.5-rc.2",
+    "@deepseek-ai/cordis": "4.2.0-alpha.2",
+    "@deepseek-ai/dsh-agent": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-llm": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-skill": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-session-projection": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-system-prompt": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.3",
     "@types/node": "^22.0.0",
     "typescript": "^6.0.3"
   },

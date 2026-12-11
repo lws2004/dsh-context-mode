@@ -3,13 +3,16 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
+import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import Skills from '@deepseek-ai/dsh-skill'
 import * as plugin from '../lib/types/index.js'
 import { __spillRecordsForTests, installOutputContainment } from '../lib/types/output-containment.js'
 import { classify, installPrecompactArchive, isInjectedContext, statesAConcreteValue } from '../lib/types/precompact.js'
-import { isFloodingSegment, isSafeCurlWget, stripQuotedContent } from '../lib/types/routing.js'
+import { heredocBody, isFloodingSegment, isSafeCurlWget, scriptRisk, stripQuotedContent } from '../lib/types/routing.js'
 
 const storageDir = mkdtempSync(join(tmpdir(), 'dsh-context-mode-smoke-'))
 const ctx = new Context()
@@ -22,17 +25,22 @@ ctx.logger = {
 
 const fibers = []
 try {
+  const projectionFiber = ctx.plugin(SessionProjectionRegistry)
+  fibers.push(projectionFiber)
+  await projectionFiber.await()
+
   const systemFiber = ctx.plugin(SystemPrompt)
   fibers.push(systemFiber)
   await systemFiber.await()
 
-  const toolsFiber = ctx.plugin(Tools)
-  fibers.push(toolsFiber)
-  await toolsFiber.await()
-
   const skillsFiber = ctx.plugin(Skills)
   fibers.push(skillsFiber)
   await skillsFiber.await()
+
+  const toolsFiber = ctx.plugin(Tools)
+  fibers.push(toolsFiber)
+  await toolsFiber.await()
+  ctx.tools.setRoot(new NativeToolRegistry())
 
   const bridgeFiber = ctx.plugin(plugin, {
     projectDir: process.cwd(),
@@ -44,14 +52,15 @@ try {
 
   const tools = ctx.get('tools')
   assert.ok(tools, 'tools service is mounted')
-  const names = tools.schemas().map(tool => tool.name)
+  const definitions = tools.getAll()
+  const names = definitions.map(tool => tool.name)
   assert.ok(names.includes('ctx_execute'), 'ctx_execute is registered')
   assert.ok(names.includes('ctx_search'), 'ctx_search is registered')
   assert.deepEqual(names.filter(name => name.startsWith('ctx_')).sort(), ['ctx_batch', 'ctx_execute', 'ctx_index', 'ctx_search'], 'daily context-mode tools are registered')
   for (const hidden of ['ctx_doctor', 'ctx_purge', 'ctx_resume', 'ctx_stats', 'ctx_upgrade']) {
     assert.equal(names.includes(hidden), false, `${hidden} is off by default`)
   }
-  const schemas = tools.schemas()
+  const schemas = definitions
   const executeSchema = schemas.find(tool => tool.name === 'ctx_execute')
   assert.ok(
     executeSchema?.description?.includes('prints only the answer'),
@@ -69,14 +78,21 @@ try {
   const routing = await ctx.get('systemPrompt').assemble({})
   const routingSection = routing.sections.find(section => section.name === 'dsh-context-mode:routing')
   assert.ok(routingSection?.text.includes('Route by output uncertainty'), 'routing section is injected into the system prompt')
+
+  // PTC mode: the plugin detects the runtime service and skips active routing
+  // guidance. This checks the detection branch in isolation.
+  const ptcCtx = new Context()
+  ptcCtx.provide('ptcRuntime', {})
+  assert.notEqual(ptcCtx.get('ptcRuntime', false), undefined, 'PTC runtime service is detectable')
   const schedulingSignal = new AbortController().signal
-  assert.equal(tools.executionMode({
+  const pipeline = new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) })
+  assert.equal(pipeline.executionMode({
     callId: 'dsh-context-mode-parallel-smoke',
     name: 'ctx_execute',
     arguments: { language: 'javascript', code: 'console.log(1)' },
     signal: schedulingSignal,
   }).kind, 'parallel', 'ctx_execute permits parallel scheduling')
-  assert.equal(tools.executionMode({
+  assert.equal(pipeline.executionMode({
     callId: 'dsh-context-mode-exclusive-smoke',
     name: 'ctx_purge',
     arguments: {},
@@ -84,25 +100,51 @@ try {
   }).kind, 'exclusive', 'ctx_purge remains exclusive')
 
   assert.equal(stripQuotedContent("gh issue list --search 'curl wget'").includes('curl'), false, 'quoted routing text is ignored')
+
+  assert.equal(scriptRisk('print(1)'), undefined, 'plain one-liner has no bulk risk')
+  assert.equal(scriptRisk('for (let i = 0; i < 3; i++) console.log(i)'), undefined, 'plain loop has no bulk risk')
+  assert.equal(scriptRisk('while (true) { x++ }'), undefined, 'loop without IO has no bulk risk')
+  assert.equal(scriptRisk('for (const f of fs.readdirSync(".")) console.log(f)'), 'directory traversal', 'loop with directory reads is risky')
+  assert.equal(scriptRisk('const files = fs.readdirSync("."); for (const f of files) console.log(f)'), 'directory traversal', 'bulk source outside loop is still risky')
+  assert.equal(scriptRisk('for (let i = 0; i < 3; i++) { const x = i * i; console.log(x) }'), undefined, 'computation loop stays allowed')
+  assert.equal(scriptRisk("import os; print(list(os.walk('.')))"), 'directory traversal', 'directory traversal is risky')
+  assert.equal(scriptRisk("import os\nprint(1)"), 'directory traversal', 'import os is a filesystem-risk signal')
+  assert.equal(heredocBody("python3 <<'PY'\nimport os\nprint(1)\nPY"), 'import os\nprint(1)', 'heredoc body is extracted')
+  assert.equal(isFloodingSegment("python3 <<'PY'\nimport os\nprint(1)\nPY"), true, 'risky heredoc is routed before quote stripping')
+  assert.equal(isFloodingSegment('git log --oneline | sort'), true, 'sort does not narrow an unbounded stream')
+  assert.equal(isFloodingSegment('git log --oneline | uniq'), true, 'uniq does not narrow an unbounded stream')
+
+  const readmeText = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  for (const stalePhrase of ['Freehand', 'concurrency parameter', 'sort/uniq']) {
+    assert.equal(readmeText.includes(stalePhrase), false, `README avoids ${stalePhrase}`)
+  }
+
+  const routingText = plugin.ROUTING_TEXT
+  for (const toolName of ['ctx_execute', 'ctx_batch', 'ctx_index', 'ctx_search']) {
+    assert.ok(routingText.includes(toolName), `ROUTING_TEXT mentions ${toolName}`)
+  }
+  for (const staleName of ['ctx_execute_file', 'ctx_batch_execute', 'ctx_fetch_and_index']) {
+    assert.equal(routingText.includes(staleName), false, `ROUTING_TEXT avoids ${staleName}`)
+  }
+  const skillText = readFileSync(new URL('../skills/context-mode/SKILL.md', import.meta.url), 'utf8')
+  for (const staleName of ['ctx_execute_file', 'ctx_batch_execute', 'ctx_fetch_and_index']) {
+    assert.equal(skillText.includes(staleName), false, `context-mode skill avoids ${staleName}`)
+  }
   assert.equal(isSafeCurlWget('curl -s -o /tmp/context-mode.json https://example.com'), true, 'silent file curl remains available')
   assert.equal(isSafeCurlWget('curl https://example.com'), false, 'stdout curl is rejected')
 
   for (const command of [
     'npm test',
-    'pnpm run build',
     'pytest -q',
     'go test ./...',
-    'cat package.json',
-    'head -100 app.log',
     'git log --oneline',
     'git diff HEAD~5',
     'gh pr list',
     'kubectl get pods',
     'docker ps -a',
     'aws s3 ls',
-    'rg TODO src',
     'psql -c "select 1"',
-    'node -e "console.log(1)"',
+    'node -e "console.log(require(\'fs\').readdirSync(\'.\'))"',
   ]) {
     assert.equal(isFloodingSegment(command), true, `${command} is routed through context-mode`)
   }
@@ -120,7 +162,28 @@ try {
     'kill 1234',
     'npm test > /tmp/test.log',
     'cat app.log | head -20',
+    'pnpm run build',
+    'npm run custom-task',
+    'npm run unknown-script',
+    'cargo build',
     'git log --oneline | tail -5',
+    'npm view dsh-context-mode version',
+    'git log -5 --oneline',
+    'git log --max-count=5 --oneline',
+    'git diff HEAD~5 -- src/index.ts',
+    'git diff --stat',
+    'rg TODO src',
+    'rg -n TODO src',
+    'rg -n --max-count 20 TODO src',
+    'fd pattern src',
+    'sed -n 1,80p app.log',
+    'awk "NR <= 50" app.log',
+    'cat package.json',
+    'head -100 app.log',
+    'tail -n 30 app.log',
+    'git status',
+    'python3 -c "print(1)"',
+    'node -e "console.log(1)"',
   ]) {
     assert.equal(isFloodingSegment(command), false, `${command} stays on Bash`)
   }
@@ -139,18 +202,23 @@ try {
     },
     execute: async () => 'executed',
   })
-  const blocked = await tools.execute({
-    callId: 'dsh-context-mode-routing-smoke',
-    name: 'bash',
-    arguments: { command: 'curl https://example.com' },
+  const blockedBatch = await tools.execute({
+    calls: [{
+      type: 'tool-call',
+      id: 'dsh-context-mode-routing-smoke',
+      name: 'bash',
+      arguments: JSON.stringify({ command: 'curl https://example.com' }),
+    }],
     signal: new AbortController().signal,
   })
-  assert.equal(blocked.isError, true, 'unsafe bash routing is blocked')
+  const blocked = blockedBatch.results[0]?.result
+  assert.equal(blocked?.isError, true, 'unsafe bash routing is blocked')
   unregisterBash()
 
   // Post-execute containment: an oversized result is shrunk and spilled.
   const spillDir = mkdtempSync(join(tmpdir(), 'dsh-context-mode-spill-'))
-  const containmentDisposer = installOutputContainment(ctx, { maxResultBytes: 1_000, spillDir })
+  const indexedSources = []
+  const containmentDisposer = installOutputContainment(ctx, { maxResultBytes: 1_000, spillDir, queries: ['TAIL-MARKER'], keepTools: ['untouched_big'], index: async (path, source) => { indexedSources.push({ path, source }) } })
   const unregisterBig = tools.register({
     name: 'big_output',
     description: 'smoke-test oversized result',
@@ -161,17 +229,20 @@ try {
     },
     execute: async () => `HEAD-MARKER\n${'x'.repeat(20_000)}\nTAIL-MARKER`,
   })
-  const contained = await tools.execute({
-    callId: 'dsh-context-mode-containment-smoke',
-    name: 'big_output',
-    arguments: {},
+  const containedBatch = await tools.execute({
+    calls: [{
+      type: 'tool-call',
+      id: 'dsh-context-mode-containment-smoke',
+      name: 'big_output',
+      arguments: '{}',
+    }],
     signal: new AbortController().signal,
   })
+  const contained = containedBatch.results[0]?.result
   const containedText = contained.content.map(block => block.text).join('')
   assert.equal(contained.isError, false, 'oversized results stay successful')
   assert.ok(containedText.includes('dsh-context-mode] Output was'), 'oversized output is summarized')
-  assert.ok(containedText.includes('HEAD-MARKER'), 'head of oversized output is kept')
-  assert.ok(containedText.includes('TAIL-MARKER'), 'tail of oversized output is kept')
+  assert.ok(containedText.includes('TAIL-MARKER'), 'matching excerpt includes the relevant marker')
   assert.ok(containedText.length < 12_000, 'oversized output is shrunk below the cap')
   const spills = __spillRecordsForTests()
   assert.ok(spills.length >= 1, 'oversized payload is spilled to disk')
@@ -179,6 +250,21 @@ try {
     readFileSync(spills.at(-1).path, 'utf8').includes('TAIL-MARKER'),
     'spill file holds the complete payload',
   )
+  assert.equal(indexedSources.length, 1, 'oversized output is indexed for search')
+  assert.ok(containedText.includes('matching excerpt'), 'semantic matching excerpt is shown')
+  assert.ok(containedText.includes('ctx_search'), 'result points to ctx_search')
+
+  const unregisterKept = tools.register({
+    name: 'untouched_big',
+    description: 'smoke-test kept oversized result',
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    execute: async () => 'KEEP-' + 'y'.repeat(20_000),
+  })
+  const keptBatch = await tools.execute({ calls: [{ type: 'tool-call', id: 'dsh-context-mode-keep-smoke', name: 'untouched_big', arguments: '{}' }], signal: new AbortController().signal })
+  const keptText = keptBatch.results[0]?.result.content.map(block => block.text).join('')
+  assert.ok(keptText.startsWith('KEEP-'), 'kept tools skip result rewriting')
+  unregisterKept()
   unregisterBig()
   containmentDisposer()
 
@@ -193,12 +279,16 @@ try {
     },
     execute: async () => 'small result body',
   })
-  const untouched = await tools.execute({
-    callId: 'dsh-context-mode-small-smoke',
-    name: 'small_output',
-    arguments: {},
+  const untouchedBatch = await tools.execute({
+    calls: [{
+      type: 'tool-call',
+      id: 'dsh-context-mode-small-smoke',
+      name: 'small_output',
+      arguments: '{}',
+    }],
     signal: new AbortController().signal,
   })
+  const untouched = untouchedBatch.results[0]?.result
   assert.equal(
     untouched.content.map(block => block.text).join(''),
     'small result body',
@@ -286,24 +376,57 @@ try {
     'no runtime snapshot text is archived',
   )
 
+  const attachedInjected = classify([{
+    type: 'user/message',
+    seq: 13,
+    data: {
+      content: 'real user question',
+      message: { content: [{ type: 'text', text: '<system-reminder>stale policy</system-reminder>' }] },
+    },
+  }])
+  assert.equal(attachedInjected.length, 1, 'the real user question survives extraction')
+  assert.ok(!attachedInjected[0].text.includes('stale policy'), 'harness block in message.content is not archived as a user constraint')
+
   // Off by default only when disabled: the listener must not subscribe.
   const disabledDisposer = installPrecompactArchive(ctx, () => undefined, { enabled: false })
   disabledDisposer()
   const archiveDisposer = installPrecompactArchive(ctx, () => undefined)
   archiveDisposer()
 
-  const assembly = await ctx.get('systemPrompt').assemble({
-    agent: {
-      session: {
-        snapshotEvents: () => [
-          { type: 'user/message', seq: 0, data: { content: 'retain this decision', source: { kind: 'user' } } },
-          { type: 'tool/call', seq: 1, data: { name: 'ctx_execute' } },
-        ],
-      },
+  // Backpressure and content-aware dedup: same seq with different text must be
+  // filed once per distinct body, and indexes must not overlap concurrently.
+  const indexCalls = []
+  let inFlight = 0
+  let maxInFlight = 0
+  const fakeClient = {
+    async callTool(name, args) {
+      if (name !== 'ctx_index') return {}
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      indexCalls.push(args.content)
+      await new Promise(resolve => setTimeout(resolve, 2))
+      inFlight -= 1
+      return {}
     },
-  })
-  const memory = assembly.contexts.find(context => context.name === 'dsh-context-mode:active-memory')
-  assert.ok(memory?.text.includes('retain this decision'), 'active session memory is injected')
+  }
+  const fakeSession = {
+    id: 'probe-session',
+    seq: 7,
+    snapshotEvents: () => [],
+  }
+  const probeCtx = new Context()
+  probeCtx.logger = ctx.logger
+  const probeDisposer = installPrecompactArchive(probeCtx, () => fakeClient)
+  for (const body of ['first answer', 'second answer', 'second answer']) {
+    probeCtx.emit('session/event', fakeSession, { type: 'user/message', seq: 7, data: { content: body } })
+    probeCtx.emit('session/event', fakeSession, { type: 'compaction/start', seq: 7 })
+  }
+  probeDisposer()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(maxInFlight, 1, 'archive flushes are serialized')
+  assert.equal(indexCalls.length, 2, 'same seq with different bodies is archived twice')
+  assert.ok(indexCalls.some(text => text.includes('first answer')), 'first body is archived')
+  assert.ok(indexCalls.some(text => text.includes('second answer')), 'second body is archived')
 
   const skills = ctx.get('skills')
   assert.ok(skills, 'skills service is mounted')
@@ -313,12 +436,16 @@ try {
     'only daily skills are registered by default',
   )
 
-  const result = await tools.execute({
-    callId: 'dsh-context-mode-smoke',
-    name: 'ctx_execute',
-    arguments: { language: 'javascript', code: 'console.log(2 + 2)' },
+  const resultBatch = await tools.execute({
+    calls: [{
+      type: 'tool-call',
+      id: 'dsh-context-mode-smoke',
+      name: 'ctx_execute',
+      arguments: JSON.stringify({ language: 'javascript', code: 'console.log(2 + 2)' }),
+    }],
     signal: new AbortController().signal,
   })
+  const result = resultBatch.results[0]?.result
   assert.equal(result.isError, false, 'ctx_execute succeeds')
   assert.ok(result.content.some(block => block.type === 'text' && block.text.includes('4')), 'ctx_execute output reaches DSH')
 

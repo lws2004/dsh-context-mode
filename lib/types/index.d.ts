@@ -26,6 +26,10 @@ export interface Config {
      * `ctx_search` can still reach what the compaction summary drops.
      */
     precompact?: boolean;
+    /** Query terms used to keep a relevant excerpt from oversized tool results. */
+    contextQueries?: string[];
+    /** Tool names whose oversized results must never be rewritten. */
+    keepTools?: string[];
     /**
      * Tool names to keep out of the model's catalog and the skill list.
      *

@@ -32,6 +32,12 @@ export interface OutputContainmentOptions {
   readonly maxResultBytes?: number
   /** Directory receiving spilled payloads. */
   readonly spillDir?: string
+  /** Query keywords used to order the saved excerpt around likely hits. */
+  readonly queries?: readonly string[]
+  /** Tool names whose results are never rewritten. */
+  readonly keepTools?: readonly string[]
+  /** Optional indexer; when present the spill is indexed for ctx_search. */
+  readonly index?: (path: string, source: string, signal: AbortSignal) => Promise<void>
 }
 
 interface SpillRecord {
@@ -54,6 +60,8 @@ export function installOutputContainment(
 ): () => void {
   const maxResultBytes = options.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES
   const spillDir = options.spillDir ?? join(tmpdir(), 'dsh-context-mode-spill')
+  const queries = options.queries ?? []
+  const keepTools = new Set(options.keepTools ?? [])
 
   return ctx.on('tools/post-execute', async (
     exec: Readonly<ToolExecution>,
@@ -61,7 +69,7 @@ export function installOutputContainment(
     next: () => Promise<PostToolDecision>,
   ): Promise<PostToolDecision> => {
     const decision = await next()
-    if (decision.kind !== 'accept') return decision
+    if (decision.kind !== 'accept' || keepTools.has(exec.name)) return decision
     const content = 'content' in decision && decision.content !== undefined
       ? decision.content
       : result.content
@@ -69,7 +77,15 @@ export function installOutputContainment(
     if (text === undefined || Buffer.byteLength(text, 'utf8') <= maxResultBytes) return decision
 
     const record = spill(text, spillDir, exec)
-    const replacement: ContentBlock[] = [{ type: 'text', text: summarize(text, record, maxResultBytes) }]
+    const source = `output/${sanitize(exec.name)}/${Date.now().toString(36)}`
+    if (options.index !== undefined) {
+      try {
+        await options.index(record.path, source, new AbortController().signal)
+      } catch {
+        // Keep the head/tail fallback below; indexing is best-effort.
+      }
+    }
+    const replacement: ContentBlock[] = [{ type: 'text', text: summarize(text, record, maxResultBytes, source, queries) }]
     return { kind: 'accept', content: replacement, additionalContexts: decision.additionalContexts }
   })
 }
@@ -102,21 +118,34 @@ function spill(text: string, spillDir: string, exec: Readonly<ToolExecution>): S
 }
 
 /** Build the model-facing replacement: head, tail, and a read-back instruction. */
-function summarize(text: string, record: SpillRecord, maxResultBytes: number): string {
-  const head = text.slice(0, HEAD_CHARS)
-  const tail = text.slice(-TAIL_CHARS)
+function summarize(text: string, record: SpillRecord, maxResultBytes: number, source: string, queries: readonly string[]): string {
+  const excerpt = matchingExcerpt(text, queries)
+  const head = excerpt ?? text.slice(0, HEAD_CHARS)
+  const tail = excerpt === undefined ? text.slice(-TAIL_CHARS) : ''
   const omitted = text.length - head.length - tail.length
   const lines = [
-    `[dsh-context-mode] Output was ${record.bytes} bytes (limit ${maxResultBytes}); ${omitted} characters omitted from the middle.`,
+    `[dsh-context-mode] Output was ${record.bytes} bytes (limit ${maxResultBytes}); ${omitted} characters omitted${excerpt === undefined ? ' from the middle' : ''}.`,
   ]
   if (record.path.length > 0) {
     lines.push(`Full output saved to ${record.path}.`)
-    lines.push('Use ctx_execute to analyze it in the sandbox, or ctx_index it and use ctx_search — do not cat it back into the conversation.')
+    lines.push(`Indexed as source ${source}; use ctx_search for the rest.`)
+    lines.push('Use ctx_execute to extract only the relevant facts from this file; do not cat the full output back into the conversation.')
   } else {
-    lines.push('Use ctx_execute or ctx_batch next time so the raw output never enters the conversation.')
+    lines.push('Use ctx_execute or ctx_batch next time so the raw output never enters the conversation; for repeated queries, index the source and use ctx_search.')
   }
-  lines.push('', '--- head ---', head, '', '--- tail ---', tail)
+  if (excerpt !== undefined) lines.push('', '--- matching excerpt ---', head)
+  else lines.push('', '--- head ---', head, '', '--- tail ---', tail)
   return lines.join('\n')
+}
+
+/** Pick the first query-hit window; Pi prefers relevant fragments over raw head/tail. */
+function matchingExcerpt(text: string, queries: readonly string[]): string | undefined {
+  const needle = queries.map(query => query.trim()).find(query => query.length > 0 && text.includes(query))
+  if (needle === undefined) return undefined
+  const at = text.indexOf(needle)
+  const start = Math.max(0, at - Math.floor(HEAD_CHARS / 2))
+  const end = Math.min(text.length, start + HEAD_CHARS + TAIL_CHARS)
+  return text.slice(start, end)
 }
 
 /** Keep a tool name safe for a filename. */

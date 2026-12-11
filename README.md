@@ -2,7 +2,7 @@
 
 本机 fork，基线为 `52sujiu/dsh-context-mode@0.5.3`。修复点：
 
-1. `systemPrompt.section` 的 `order` 不再直接信任 `getSectionOrder('TOOL_CORDIS')`；当前 DSH 内核返回非有限值时会依次回退到 `TOOL` / `TOOLS`，最后用 `5000`，避免整段插件因 section order 失败而 inactive。
+1. `systemPrompt.section` 的 `order` 优先读取 `TOOLS_SDK`，仍保留旧内核的 `TOOL_CORDIS` 兼容，避免 section order 失败导致整段插件 inactive。
 2. 保留上游包名和 Cordis bundle id `dsh-context-mode`，本机 profile 用 link 方式覆盖安装。
 3. 默认只启用上游 2.2.12 日常四件套 `ctx_execute` / `ctx_batch` / `ctx_index` / `ctx_search`，与上游名称保持一致，降低 schema 固定税。
 
@@ -89,7 +89,7 @@ The default patch starts the bridge with:
 - `~/.dsh/context-mode` as the isolated database root
 - `agentId: dsh` via a local vendored adapter patch; project scope comes from `projectDir` / spawn cwd
 - a 60-second initialize and tool-catalog timeout
-- `disabledTools: [ctx_doctor, ctx_purge, ctx_resume, ctx_stats, ctx_upgrade]`
+- `disabledTools: [ctx_doctor, ctx_insight, ctx_purge, ctx_resume, ctx_stats, ctx_upgrade]`
 
 Maintenance tools are disabled by default. `ctx_upgrade` is intentionally disabled for the vendored DSH adapter: upstream assumes a host package manager, which DSH does not provide here.
 
@@ -105,24 +105,24 @@ Override the row's `config` in a profile patch when needed:
     storageDir: /absolute/path/to/context-mode-data
     agentId: dsh        # local vendored adapter; no external agent dependency
     handshakeTimeoutMs: 120000
-    disabledTools: []          # opt every tool back in (eleven total)
+    disabledTools: []          # opt every vendored tool back in (nine total)
 ```
 
 ### Why some tools are off by default
 
 Every registered tool ships its full schema on every request, so a tool nobody
-calls is a permanent token tax. The daily set follows Freehand's instruction:
+calls is a permanent token tax. The daily set follows the routing rule:
 `ctx_execute`, `ctx_batch`, `ctx_index`, and `ctx_search`. The remaining
 tools stay in the vendored engine and can be opted back in explicitly. Their
 skills are suppressed with them, since a skill that teaches a model to call an
 unregistered tool helps nobody.
 
-Measured catalog size: all eleven tools are 17,085 description characters plus
+Measured catalog size: all nine vendored tools are 17,085 description characters plus
 10,018 schema characters; the four-tool daily set reduces schema tax to 5,507
 characters. Routing hints live once in the system prompt, not once per tool.
 
 The tools behind `disabledTools` stay in the vendored engine; only their DSH
-registration is skipped. Set `disabledTools: []` to restore all eleven.
+registration is skipped. Set `disabledTools: []` to restore all nine vendored tools.
 
 `serverPath` is available for local development and pinned deployments. It may
 be an absolute path or a path relative to the profile process directory.
@@ -134,12 +134,13 @@ MCP `initialize` and `tools/list`, registers each returned tool through the DSH
 tool registry, and forwards every call over MCP stdio. The child is terminated
 when the Cordis plugin is disposed.
 
-Context-mode analysis, indexing, search, and diagnostics tools are marked concurrency-safe so independent model tool calls may overlap. `ctx_purge` and `ctx_upgrade` remain exclusive because they mutate stored data or the installation.
-`ctx_batch` additionally parallelizes its own command batch through its `concurrency` parameter.
+The four daily tools are marked concurrency-safe, so independent calls may overlap.
+`ctx_batch` is for grouping several independent analysis commands; it does not
+expose the upstream `concurrency` parameter in this deployment.
 
 Four of the nine `ctx_*` capabilities are exposed on DSH by default —
 `ctx_execute`, `ctx_batch`, `ctx_index`, and `ctx_search`. The other
-seven capabilities are held back by `disabledTools` (see
+five capabilities are held back by `disabledTools` (see
 [Configuration](#configuration)). Each registered tool carries DSH-specific
 routing guidance in its
 description, and the plugin injects a routing section plus a bundled

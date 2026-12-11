@@ -24,6 +24,7 @@
  * throws, never blocks, and can be disabled by configuration.
  */
 
+import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { McpStdioClient } from './mcp-client.js'
@@ -44,6 +45,8 @@ export interface PrecompactOptions {
   readonly enabled?: boolean
   /** Maximum characters archived per layer, guarding against a huge transcript. */
   readonly maxCharsPerLayer?: number
+  /** Maximum queued flushes before the oldest session is archived synchronously. */
+  readonly maxQueuedFlushes?: number
 }
 
 interface SessionEventLike {
@@ -69,6 +72,8 @@ interface ArchivedLine {
 }
 
 const DEFAULT_MAX_CHARS_PER_LAYER = 120_000
+/** Maximum queued flushes per listener before resetting the chain. */
+const DEFAULT_MAX_QUEUED_FLUSHES = 8
 
 /** Events that carry transcript value and are therefore buffered. */
 const CARRIES_TRANSCRIPT: ReadonlySet<string> = new Set([
@@ -101,23 +106,60 @@ export function installPrecompactArchive(
 ): () => void {
   if (options.enabled === false) return () => {}
   const maxCharsPerLayer = options.maxCharsPerLayer ?? DEFAULT_MAX_CHARS_PER_LAYER
+  const maxQueuedFlushes = options.maxQueuedFlushes ?? DEFAULT_MAX_QUEUED_FLUSHES
 
   // Buffered transcript per session, plus the compaction points already filed.
   const buffers = new WeakMap<object, SessionEventLike[]>()
   const archived = new Set<string>()
+  // One chain provides backpressure: a fresh compaction queues behind the
+  // previous write instead of piling up concurrent ctx_index calls.
+  let tail: Promise<void> = Promise.resolve()
+  let queued = 0
+
+  const enqueue = (session: SessionLike, buffered: readonly SessionEventLike[]): void => {
+    queued += 1
+    tail = tail.then(async () => {
+      try {
+        await archive(session, buffered, getClient, maxCharsPerLayer, archived)
+      } catch {
+        // Archiving is a best-effort passenger on the compaction path; a
+        // failure here must never surface in the compaction that triggered it.
+      } finally {
+        queued -= 1
+      }
+    })
+  }
 
   return ctx.on('session/event', (session: SessionLike, event: SessionEventLike): void => {
     const key = session as object
 
     if (event.type === 'compaction/start') {
+      try {
+        const sessions = ctx.get('sessions', false) as { get(id: string): {
+          append(type: 'assistant/message', data: unknown, options: { surfaceOp: 'append' }): unknown
+        } | undefined } | undefined
+        const live = session.id === undefined ? undefined : sessions?.get(session.id)
+        live?.append('assistant/message', {
+          stream: [],
+          turn: 0,
+          step: 0,
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: '[dsh-context-mode] Earlier work is archived; use ctx_search(scope: "session") to recover exact decisions, errors, and values.' }],
+          },
+        }, { surfaceOp: 'append' })
+      } catch {
+        // Recovery hint is best effort; archive flush below must still run.
+      }
       const buffered = buffers.get(key) ?? []
       // Clear before the async flush: a second start event for the same
       // compaction must not file the same content twice.
       buffers.set(key, [])
-      void archive(session, buffered, getClient, maxCharsPerLayer, archived).catch(() => {
-        // Archiving is a best-effort passenger on the compaction path; a
-        // failure here must never surface in the compaction that triggered it.
-      })
+      if (queued >= maxQueuedFlushes) {
+        queued = 0
+        tail = Promise.resolve()
+      }
+      enqueue(session, buffered)
       return
     }
 
@@ -145,15 +187,18 @@ async function archive(
   if (client === undefined) return
 
   const key = sessionId(session)
-  const stamp = `${key}:${session.seq ?? buffered.length}`
-  if (archived.has(stamp)) return
-  archived.add(stamp)
-
   // Fall back to the live transcript when nothing was buffered — a plugin
   // mounted mid-session has no history of its own but the log is still whole.
   const events = buffered.length > 0 ? buffered : session.snapshotEvents()
   const lines = classify(events)
   if (lines.length === 0) return
+
+  // Same seq does not mean same content: consecutive compactions can repeat a
+  // sequence number after a failed or manual cycle. Hash the classified body
+  // so an identical retry is skipped but different text is filed.
+  const stamp = `${key}:${session.seq ?? '*'}:${sha256Hex(lines.map(line => `${line.layer}\0${line.text}`).join('\n'))}`
+  if (archived.has(stamp)) return
+  archived.add(stamp)
 
   const grouped = group(lines, maxCharsPerLayer)
   for (const [layer, text] of grouped) {
@@ -228,9 +273,11 @@ export function isInjectedContext(text: string): boolean {
 
 const INJECTED_CONTEXT_PATTERN = new RegExp(
   '^\\s*(?:' +
-    '<(?:current_runtime_context|active_memory|system-reminder|resume_snapshot)\\b' +
+    '<(?:current_runtime_context|active_memory|system-reminder|resume_snapshot|openviking-context)\\b' +
+    '|\\[SCHEDULE REMINDER BATCH\\]' +
     '|Current runtime context\\b' +
     '|The available skill catalog changed\\b' +
+    '|Time sampled while preparing turn\\b' +
     ')',
 )
 
@@ -284,8 +331,7 @@ export function textOf(event: SessionEventLike): string {
     return name.length === 0 ? '' : `调用 ${name} ${clip(args, 240)}`.trim()
   }
 
-  const message = asRecord(data.message) ?? data
-  const content = message.content
+  const content = data.content ?? asRecord(data.message)?.content
   if (typeof content === 'string') return clip(content, 4_000)
   if (!Array.isArray(content)) return ''
 
@@ -312,6 +358,10 @@ function sessionId(session: SessionLike): string {
 /** Render one layer body with a retrieval hint the model can act on. */
 export function render(text: string): string {
   return text
+}
+
+function sha256Hex(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
