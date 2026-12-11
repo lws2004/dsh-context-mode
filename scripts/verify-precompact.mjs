@@ -15,17 +15,16 @@ import { McpStdioClient } from '../lib/types/mcp-client.js'
 import { installPrecompactArchive } from '../lib/types/precompact.js'
 import { buildCjkQuery } from '../lib/types/cjk.js'
 
-const BUNDLE = new URL('../vendor/context-mode/server.bundle.mjs', import.meta.url).pathname
+const BUNDLE = new URL('../vendor/context-mode/server.mjs', import.meta.url).pathname
 const OUT = new URL('../.precompact-report.txt', import.meta.url).pathname
 const lines = []
 const say = text => lines.push(text)
 
 const client = new McpStdioClient(BUNDLE, {
   ...process.env,
-  CONTEXT_MODE_PLATFORM: 'pi',
-  CONTEXT_MODE_PROJECT_DIR: '/tmp/precompact',
-  CONTEXT_MODE_DIR: '/tmp/precompact-data',
-}, process.execPath)
+  CONTEXT_MODE_PLATFORM: 'dsh',
+  CONTEXT_MODE_DATA_DIR: '/tmp/precompact-data',
+}, process.execPath, undefined, ['--agent', 'dsh'])
 client.start()
 await client.initialize(20000)
 
@@ -64,9 +63,10 @@ say('（会话实时日志为空 —— 成功即证明走了缓冲路径）\n')
 
 async function search(source, query) {
   const reply = await client.callTool('ctx_search', {
-    queries: [buildCjkQuery(query)], source, limit: 3,
+    queries: [buildCjkQuery(query)], source,
   }, new AbortController().signal)
-  return (reply.content ?? []).map(x => x.text).join('')
+  const out = (reply.content ?? []).map(x => x.text).join('')
+  return out
 }
 
 const norm = value => value.replace(/\s+/g, '')

@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs'
 import { McpStdioClient } from '../lib/types/mcp-client.js'
 import { segmentCjk, buildCjkQuery } from '../lib/types/cjk.js'
 
-const BUNDLE = new URL('../vendor/context-mode/server.bundle.mjs', import.meta.url).pathname
+const BUNDLE = new URL('../vendor/context-mode/server.mjs', import.meta.url).pathname
 const DOCS = new URL('../.experiment/', import.meta.url).pathname
 const norm = value => value.replace(/\s+/g, '')
 
@@ -40,8 +40,8 @@ const dataDir = `/tmp/dsh-exp-${label}`
   const client = new McpStdioClient(BUNDLE, {
     ...process.env,
     CONTEXT_MODE_PLATFORM: 'pi',
-    CONTEXT_MODE_PROJECT_DIR: '/tmp/dsh-exp',
-    CONTEXT_MODE_DIR: dataDir,
+    
+    CONTEXT_MODE_DATA_DIR: dataDir,
   }, process.execPath)
   client.start()
   await client.initialize(20000)
@@ -55,8 +55,8 @@ for (const { q, want } of QUERIES) {
   const client = new McpStdioClient(BUNDLE, {
     ...process.env,
     CONTEXT_MODE_PLATFORM: 'pi',
-    CONTEXT_MODE_PROJECT_DIR: '/tmp/dsh-exp',
-    CONTEXT_MODE_DIR: dataDir,
+    
+    CONTEXT_MODE_DATA_DIR: dataDir,
   }, process.execPath)
   client.start()
   await client.initialize(20000)

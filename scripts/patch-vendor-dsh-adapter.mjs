@@ -1,35 +1,40 @@
 #!/usr/bin/env node
-/**
- * Patch vendored context-mode 2.x with a DSH adapter id.
- *
- * context-mode 2.x maps project scope by --agent. DSH is not an upstream host,
- * so we add a local `dsh` adapter that uses the same spawn-cwd source as the
- * neutral upstream adapters. This avoids impersonating Gemini while keeping
- * projectDir as the single source of truth.
- */
+/** Add the local DSH adapter to vendored context-mode 2.x. Idempotent. */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const target = resolve('vendor/context-mode/server.mjs')
-let text = readFileSync(target, 'utf8')
-
-const idsOld = 'var AGENT_IDS = ["claude-code", "codex", "gemini", "qwen", "copilot-cli", "vscode", "kiro", "zcode", "pi", "opencode", "omp"];'
-const idsNew = 'var AGENT_IDS = ["claude-code", "codex", "gemini", "qwen", "copilot-cli", "vscode", "kiro", "zcode", "pi", "opencode", "omp", "dsh"];'
-if (!text.includes(idsOld) && !text.includes(idsNew)) {
-  throw new Error('AGENT_IDS declaration not found in vendored server bundle')
+const file = resolve('vendor/context-mode/server.mjs')
+let s = readFileSync(file, 'utf8')
+const once = (label, before, after) => {
+  if (s.includes(after)) return
+  if (!s.includes(before)) throw new Error(`cannot patch ${label}`)
+  s = s.replace(before, after)
 }
-text = text.replace(idsOld, idsNew)
 
-const sourceOld = '    case "gemini":\n    case "qwen":\n    case "zcode":\n    case "opencode":\n      return "spawn-cwd";'
-const sourceNew = '    case "gemini":\n    case "qwen":\n    case "zcode":\n    case "opencode":\n    case "dsh":\n      return "spawn-cwd";'
-if (!text.includes(sourceOld) && !text.includes(sourceNew)) {
-  throw new Error('sourceOf spawn-cwd cases not found in vendored server bundle')
-}
-text = text.replace(sourceOld, sourceNew)
-
-const fallbackOld = 'resolveProjectFrom("spawn-cwd", "gemini", src)'
-const fallbackNew = 'resolveProjectFrom("spawn-cwd", "dsh", src)'
-text = text.replaceAll(fallbackOld, fallbackNew)
-
-writeFileSync(target, text)
-console.log('patched vendored context-mode with dsh adapter')
+once('agent id', '"opencode", "omp"]', '"opencode", "omp", "dsh"]')
+once('project source', '    case "opencode":\n      return "spawn-cwd";', '    case "opencode":\n    case "dsh":\n      return "spawn-cwd";')
+once('fallback', 'resolveProjectFrom("spawn-cwd", "gemini", src)', 'resolveProjectFrom("spawn-cwd", "dsh", src)')
+once('home dir', '  omp: [".omp"]', '  dsh: [".dsh"],\n  omp: [".omp"]')
+once(
+  'adapter table',
+  'var ADAPTERS = Object.freeze([\n  {',
+  `var ADAPTERS = Object.freeze([\n  {
+    id: "dsh",
+    installMode: "in-process",
+    projectSource: "spawn-cwd",
+    toolNamePrefix: TOOL_NAME_PREFIX3,
+    nativeTools: CLAUDE_CODE_TOOLS,
+    execReadOnlyHint: false,
+    eventMap: CLAUDE_EVENTS,
+    compactDelivery: "sessionstart",
+    compactSummary: "none",
+    hookTimeoutMs: HOOK_TIMEOUT_MS,
+    denyChannel: "deny-reason",
+    hookChannel: { kind: "package", path: "hooks/claude-code.json" },
+    skillChannel: { kind: "package", path: "skills" },
+    decode: decode3,
+    encode: encode3
+  },
+  {`,
+)
+writeFileSync(file, s)

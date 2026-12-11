@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { McpStdioClient } from '../lib/types/mcp-client.js'
 import { segmentCjk, buildCjkQuery } from '../lib/types/cjk.js'
 
-const BUNDLE = new URL('../vendor/context-mode/server.bundle.mjs', import.meta.url).pathname
+const BUNDLE = new URL('../vendor/context-mode/server.mjs', import.meta.url).pathname
 const norm = value => value.replace(/\s+/g, '')
 
 const FACTS = [
@@ -75,8 +75,8 @@ async function index(dir, docPath) {
   const client = new McpStdioClient(BUNDLE, {
     ...process.env,
     CONTEXT_MODE_PLATFORM: 'pi',
-    CONTEXT_MODE_PROJECT_DIR: '/tmp/dsh-scale',
-    CONTEXT_MODE_DIR: dir,
+    
+    CONTEXT_MODE_DATA_DIR: dir,
   }, process.execPath)
   client.start()
   await client.initialize(20000)
@@ -91,8 +91,8 @@ async function ask(dir, query) {
   const client = new McpStdioClient(BUNDLE, {
     ...process.env,
     CONTEXT_MODE_PLATFORM: 'pi',
-    CONTEXT_MODE_PROJECT_DIR: '/tmp/dsh-scale',
-    CONTEXT_MODE_DIR: dir,
+    
+    CONTEXT_MODE_DATA_DIR: dir,
   }, process.execPath)
   client.start()
   await client.initialize(20000)

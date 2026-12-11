@@ -47,31 +47,28 @@ try {
   const names = tools.schemas().map(tool => tool.name)
   assert.ok(names.includes('ctx_execute'), 'ctx_execute is registered')
   assert.ok(names.includes('ctx_search'), 'ctx_search is registered')
-  assert.equal(names.filter(name => name.startsWith('ctx_')).length, 8, 'context-mode tools minus the maintenance default are registered')
-  for (const hidden of ['ctx_doctor', 'ctx_insight', 'ctx_stats']) {
+  assert.deepEqual(names.filter(name => name.startsWith('ctx_')).sort(), ['ctx_batch', 'ctx_execute', 'ctx_index', 'ctx_search'], 'daily context-mode tools are registered')
+  for (const hidden of ['ctx_doctor', 'ctx_purge', 'ctx_resume', 'ctx_stats', 'ctx_upgrade']) {
     assert.equal(names.includes(hidden), false, `${hidden} is off by default`)
   }
   const schemas = tools.schemas()
   const executeSchema = schemas.find(tool => tool.name === 'ctx_execute')
   assert.ok(
-    executeSchema?.description?.includes('command output'),
-    'ctx_execute description carries DSH routing guidance',
+    executeSchema?.description?.includes('prints only the answer'),
+    'ctx_execute keeps the upstream think-in-code contract',
   )
-  const batchSchema = schemas.find(tool => tool.name === 'ctx_batch_execute')
-  assert.ok(
-    batchSchema?.description?.includes('three or more independent commands'),
-    'ctx_batch_execute description steers concurrent batch use',
-  )
+  const batchSchema = schemas.find(tool => tool.name === 'ctx_batch')
+  assert.ok(batchSchema, 'ctx_batch is registered with the upstream v2 name')
   const registeredSkills = ctx.get('skills')
   const skillNames = (await registeredSkills.list()).map(skill => skill.name)
   assert.deepEqual(
     skillNames.filter(name => name === 'context-mode' || name.startsWith('ctx-')).sort(),
-    ['context-mode', 'ctx-index', 'ctx-purge', 'ctx-search', 'ctx-upgrade'],
-    'skills whose tool is disabled are not registered either',
+    ['context-mode', 'ctx-index', 'ctx-search'],
+    'only daily skills are registered by default',
   )
   const routing = await ctx.get('systemPrompt').assemble({})
   const routingSection = routing.sections.find(section => section.name === 'dsh-context-mode:routing')
-  assert.ok(routingSection?.text.includes('default'), 'routing section is injected into the system prompt')
+  assert.ok(routingSection?.text.includes('Route by output uncertainty'), 'routing section is injected into the system prompt')
   const schedulingSignal = new AbortController().signal
   assert.equal(tools.executionMode({
     callId: 'dsh-context-mode-parallel-smoke',
@@ -312,8 +309,8 @@ try {
   assert.ok(skills, 'skills service is mounted')
   assert.deepEqual(
     (await skills.list()).filter(skill => skill.name === 'context-mode' || skill.name.startsWith('ctx-')).map(skill => skill.name).sort(),
-    ['context-mode', 'ctx-index', 'ctx-purge', 'ctx-search', 'ctx-upgrade'],
-    'skills whose tool is disabled are not registered either',
+    ['context-mode', 'ctx-index', 'ctx-search'],
+    'only daily skills are registered by default',
   )
 
   const result = await tools.execute({

@@ -3,3 +3,4 @@ node_modules/
 .DS_Store
 .vitest-report.json
 vendor/context-mode/node_modules/
+.precompact-report.txt

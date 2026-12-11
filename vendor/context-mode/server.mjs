@@ -28646,6 +28646,7 @@ var AGENT_HOME_DIR = Object.freeze({
   zcode: [".zcode"],
   pi: [".pi"],
   opencode: [".config", "opencode"],
+  dsh: [".dsh"],
   omp: [".omp"]
   // ADR-0026: OMP data and plugins live under ~/.omp
 });
@@ -46386,6 +46387,57 @@ var CLAUDE_EVENTS = { SessionStart: "SessionStart", UserPromptSubmit: "UserPromp
 var CLAUDE_TOOLS = { shell: ["Bash"], read: ["Read"], grep: ["Grep"], webfetch: ["WebFetch"], edit: ["Write", "Edit", "NotebookEdit"] };
 var CLAUDE_CODE_TOOLS = { ...CLAUDE_TOOLS, shell: [...SHELL_TOOL_NAMES] };
 var ADAPTERS = Object.freeze([
+  {
+    id: "dsh",
+    installMode: "in-process",
+    projectSource: "spawn-cwd",
+    toolNamePrefix: TOOL_NAME_PREFIX3,
+    nativeTools: CLAUDE_CODE_TOOLS,
+    execReadOnlyHint: false,
+    eventMap: CLAUDE_EVENTS,
+    compactDelivery: "sessionstart",
+    compactSummary: "none",
+    hookTimeoutMs: HOOK_TIMEOUT_MS,
+    denyChannel: "deny-reason",
+    hookChannel: { kind: "package", path: "hooks/claude-code.json" },
+    skillChannel: { kind: "package", path: "skills" },
+    decode: decode3,
+    encode: encode3
+  },
+  {
+    id: "dsh",
+    installMode: "in-process",
+    projectSource: "spawn-cwd",
+    toolNamePrefix: TOOL_NAME_PREFIX3,
+    nativeTools: CLAUDE_CODE_TOOLS,
+    execReadOnlyHint: false,
+    eventMap: CLAUDE_EVENTS,
+    compactDelivery: "sessionstart",
+    compactSummary: "none",
+    hookTimeoutMs: HOOK_TIMEOUT_MS,
+    denyChannel: "deny-reason",
+    hookChannel: { kind: "package", path: "hooks/claude-code.json" },
+    skillChannel: { kind: "package", path: "skills" },
+    decode: decode3,
+    encode: encode3
+  },
+  {
+    id: "dsh",
+    installMode: "in-process",
+    projectSource: "spawn-cwd",
+    toolNamePrefix: TOOL_NAME_PREFIX3,
+    nativeTools: CLAUDE_CODE_TOOLS,
+    execReadOnlyHint: false,
+    eventMap: CLAUDE_EVENTS,
+    compactDelivery: "sessionstart",
+    compactSummary: "none",
+    hookTimeoutMs: HOOK_TIMEOUT_MS,
+    denyChannel: "deny-reason",
+    hookChannel: { kind: "package", path: "hooks/claude-code.json" },
+    skillChannel: { kind: "package", path: "skills" },
+    decode: decode3,
+    encode: encode3
+  },
   {
     id: "claude-code",
     installMode: "marketplace",

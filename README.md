@@ -33,9 +33,9 @@ skills stay off with their tools.
 > archive nothing fills.
 
 The engine is vendored: `vendor/context-mode/` carries the source and this
-package builds its own `server.bundle.mjs` from it. There is **no `context-mode`
+package vendors the upstream prebuilt server. There is **no `context-mode`
 npm dependency** at runtime, and the eighteen upstream platform adapters
-(Claude Code, Codex, Cursor, Gemini CLI, …) were removed — DSH is the only
+(Claude Code, Codex, Gemini CLI, …) are vendored but unused — DSH is the only
 supported host.
 
 Two DSH-specific changes sit on top of the vendored engine:
@@ -73,7 +73,7 @@ profile row as well:
 dsh plugin --profile dsh-tui remove dsh-context-mode
 ```
 
-The npm package ships a prebuilt `vendor/context-mode/server.bundle.mjs`, so no
+The npm package ships a prebuilt `vendor/context-mode/server.mjs`, so no
 build step runs at install time. The bundled skills are registered with DSH's
 skill registry when the profile provides the `skills` service and their tools
 are enabled; with defaults, `/context-mode`, `/ctx-index`, and `/ctx-search`
@@ -90,6 +90,9 @@ The default patch starts the bridge with:
 - `agentId: dsh` via a local vendored adapter patch; project scope comes from `projectDir` / spawn cwd
 - a 60-second initialize and tool-catalog timeout
 - `disabledTools: [ctx_doctor, ctx_purge, ctx_resume, ctx_stats, ctx_upgrade]`
+
+Maintenance tools are disabled by default. `ctx_upgrade` is intentionally disabled for the vendored DSH adapter: upstream assumes a host package manager, which DSH does not provide here.
+
 
 Override the row's `config` in a profile patch when needed:
 
@@ -131,10 +134,10 @@ MCP `initialize` and `tools/list`, registers each returned tool through the DSH
 tool registry, and forwards every call over MCP stdio. The child is terminated
 when the Cordis plugin is disposed.
 
-Context-mode analysis, indexing, search, and diagnostics tools are marked concurrency-safe so independent model tool calls may overlap. `ctx_insight`, `ctx_purge`, and `ctx_upgrade` remain exclusive because they open external UI or mutate installation and stored data.
+Context-mode analysis, indexing, search, and diagnostics tools are marked concurrency-safe so independent model tool calls may overlap. `ctx_purge` and `ctx_upgrade` remain exclusive because they mutate stored data or the installation.
 `ctx_batch` additionally parallelizes its own command batch through its `concurrency` parameter.
 
-Four of the eleven `ctx_*` capabilities are exposed on DSH by default —
+Four of the nine `ctx_*` capabilities are exposed on DSH by default —
 `ctx_execute`, `ctx_batch`, `ctx_index`, and `ctx_search`. The other
 seven capabilities are held back by `disabledTools` (see
 [Configuration](#configuration)). Each registered tool carries DSH-specific
@@ -147,8 +150,8 @@ The adapter targets DSH only. Cross-platform code you may see inside the
 this adapter does not modify; it ships no Claude Code, Codex, or other host
 integration of its own. `CONTEXT_MODE_PLATFORM=pi` is set solely because upstream
 only accepts its own platform ids, and `pi` is its neutral MCP-only id — every
-store stays DSH-owned: `CONTEXT_MODE_DIR` isolates DSH data and
-`CONTEXT_MODE_PROJECT_DIR` pins project hashing to the configured workspace.
+store stays DSH-owned: `CONTEXT_MODE_DATA_DIR` isolates DSH data and the
+`dsh` adapter pins project hashing to the configured workspace.
 
 ## Compaction archiving
 

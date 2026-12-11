@@ -1,6 +1,6 @@
 {
   "name": "dsh-context-mode",
-  "version": "0.5.4-fork.2",
+  "version": "0.5.4-fork.3",
   "description": "Fork of 52sujiu/dsh-context-mode with DSH compatibility fixes.",
   "keywords": [
     "dsh",
@@ -32,23 +32,22 @@
     "lib",
     "scripts/cleanup-injected.mjs",
     "skills",
-    "vendor/context-mode/server.bundle.mjs",
     "vendor/context-mode/LICENSE",
     "vendor/context-mode/src",
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
-    "LICENSING.md"
+    "LICENSING.md",
+    "vendor/context-mode/server.mjs"
   ],
   "engines": {
     "node": "^22.19 || >=24"
   },
   "scripts": {
     "build": "node scripts/patch-vendor-dsh-adapter.mjs && tsc -p tsconfig.json",
-    "build:server": "node scripts/build-server.mjs",
     "smoke": "node scripts/smoke.mjs",
     "test": "node --test scripts/verify-session-memory.mjs",
-    "verify": "pnpm build && pnpm build:server && pnpm smoke && pnpm test",
+    "verify": "pnpm build && pnpm smoke && pnpm test",
     "clean": "node -e \"require('node:fs').rmSync('lib', { recursive: true, force: true })\""
   },
   "dsh": {
