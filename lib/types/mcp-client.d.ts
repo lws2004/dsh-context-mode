@@ -25,6 +25,7 @@ export declare class McpStdioClient {
     private readonly env;
     private readonly runtime;
     private readonly diagnose;
+    private readonly args;
     private child;
     private nextId;
     private buffer;
@@ -36,7 +37,7 @@ export declare class McpStdioClient {
      * @param runtime - JavaScript runtime used to execute the bundle.
      * @param diagnose - optional diagnostic sink for child stderr.
      */
-    constructor(serverScript: string, env: NodeJS.ProcessEnv, runtime?: string, diagnose?: (message: string) => void);
+    constructor(serverScript: string, env: NodeJS.ProcessEnv, runtime?: string, diagnose?: (message: string) => void, args?: readonly string[]);
     /** Start the child if it is not already running. */
     start(): void;
     /** Perform the MCP initialize exchange. */

@@ -4,7 +4,7 @@
 
 1. `systemPrompt.section` 的 `order` 不再直接信任 `getSectionOrder('TOOL_CORDIS')`；当前 DSH 内核返回非有限值时会依次回退到 `TOOL` / `TOOLS`，最后用 `5000`，避免整段插件因 section order 失败而 inactive。
 2. 保留上游包名和 Cordis bundle id `dsh-context-mode`，本机 profile 用 link 方式覆盖安装。
-3. 默认只启用 Freehand 日常四件套 `ctx_execute` / `ctx_batch_execute` / `ctx_index` / `ctx_search`，降低 schema 固定税。
+3. 默认只启用上游 2.2.12 日常四件套 `ctx_execute` / `ctx_batch` / `ctx_index` / `ctx_search`，与上游名称保持一致，降低 schema 固定税。
 
 上游说明见下文。
 
@@ -84,11 +84,12 @@ should appear in `/skills` after a restart.
 The default patch starts the bridge with:
 
 - `enabled: true`
-- the installed `context-mode/server.bundle.mjs`
+- the vendored `context-mode/server.mjs` (upstream 2.2.12)
 - the current working directory as the project directory
 - `~/.dsh/context-mode` as the isolated database root
+- `agentId: dsh` via a local vendored adapter patch; project scope comes from `projectDir` / spawn cwd
 - a 60-second initialize and tool-catalog timeout
-- `disabledTools: [ctx_doctor, ctx_execute_file, ctx_fetch_and_index, ctx_insight, ctx_purge, ctx_stats, ctx_upgrade]`
+- `disabledTools: [ctx_doctor, ctx_purge, ctx_resume, ctx_stats, ctx_upgrade]`
 
 Override the row's `config` in a profile patch when needed:
 
@@ -99,6 +100,7 @@ Override the row's `config` in a profile patch when needed:
   config:
     projectDir: /absolute/path/to/worktree
     storageDir: /absolute/path/to/context-mode-data
+    agentId: dsh        # local vendored adapter; no external agent dependency
     handshakeTimeoutMs: 120000
     disabledTools: []          # opt every tool back in (eleven total)
 ```
@@ -107,7 +109,7 @@ Override the row's `config` in a profile patch when needed:
 
 Every registered tool ships its full schema on every request, so a tool nobody
 calls is a permanent token tax. The daily set follows Freehand's instruction:
-`ctx_execute`, `ctx_batch_execute`, `ctx_index`, and `ctx_search`. The remaining
+`ctx_execute`, `ctx_batch`, `ctx_index`, and `ctx_search`. The remaining
 tools stay in the vendored engine and can be opted back in explicitly. Their
 skills are suppressed with them, since a skill that teaches a model to call an
 unregistered tool helps nobody.
@@ -130,10 +132,10 @@ tool registry, and forwards every call over MCP stdio. The child is terminated
 when the Cordis plugin is disposed.
 
 Context-mode analysis, indexing, search, and diagnostics tools are marked concurrency-safe so independent model tool calls may overlap. `ctx_insight`, `ctx_purge`, and `ctx_upgrade` remain exclusive because they open external UI or mutate installation and stored data.
-`ctx_batch_execute` additionally parallelizes its own command batch through its `concurrency` parameter.
+`ctx_batch` additionally parallelizes its own command batch through its `concurrency` parameter.
 
 Four of the eleven `ctx_*` capabilities are exposed on DSH by default —
-`ctx_execute`, `ctx_batch_execute`, `ctx_index`, and `ctx_search`. The other
+`ctx_execute`, `ctx_batch`, `ctx_index`, and `ctx_search`. The other
 seven capabilities are held back by `disabledTools` (see
 [Configuration](#configuration)). Each registered tool carries DSH-specific
 routing guidance in its

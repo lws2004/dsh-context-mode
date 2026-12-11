@@ -111,9 +111,9 @@ function summarize(text: string, record: SpillRecord, maxResultBytes: number): s
   ]
   if (record.path.length > 0) {
     lines.push(`Full output saved to ${record.path}.`)
-    lines.push('Read it with ctx_execute_file to analyze it in the sandbox, or ctx_index it and use ctx_search — do not cat it back into the conversation.')
+    lines.push('Use ctx_execute to analyze it in the sandbox, or ctx_index it and use ctx_search — do not cat it back into the conversation.')
   } else {
-    lines.push('Use ctx_execute or ctx_batch_execute next time so the raw output never enters the conversation.')
+    lines.push('Use ctx_execute or ctx_batch next time so the raw output never enters the conversation.')
   }
   lines.push('', '--- head ---', head, '', '--- tail ---', tail)
   return lines.join('\n')

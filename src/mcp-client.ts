@@ -59,13 +59,14 @@ export class McpStdioClient {
     private readonly env: NodeJS.ProcessEnv,
     private readonly runtime = process.execPath,
     private readonly diagnose: (message: string) => void = () => {},
+    private readonly args: readonly string[] = [],
   ) {}
 
   /** Start the child if it is not already running. */
   start(): void {
     if (this.child !== undefined) return
     this.closed = false
-    const child = spawn(this.runtime, [this.serverScript], {
+    const child = spawn(this.runtime, [this.serverScript, ...this.args], {
       env: this.env,
       stdio: ['pipe', 'pipe', 'pipe'],
     })

@@ -1,6 +1,6 @@
 {
   "name": "dsh-context-mode",
-  "version": "0.5.3-fork.4",
+  "version": "0.5.4-fork.2",
   "description": "Fork of 52sujiu/dsh-context-mode with DSH compatibility fixes.",
   "keywords": [
     "dsh",
@@ -44,7 +44,7 @@
     "node": "^22.19 || >=24"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node scripts/patch-vendor-dsh-adapter.mjs && tsc -p tsconfig.json",
     "build:server": "node scripts/build-server.mjs",
     "smoke": "node scripts/smoke.mjs",
     "test": "node --test scripts/verify-session-memory.mjs",

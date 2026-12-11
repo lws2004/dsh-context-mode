@@ -17,6 +17,8 @@ export interface Config {
     projectDir?: string;
     /** Root for context-mode's session and content databases. */
     storageDir?: string;
+    /** Adapter id passed to the vendored context-mode v2 server. */
+    agentId?: string;
     /** Timeout for the MCP initialize and tools/list handshake. */
     handshakeTimeoutMs?: number;
     /**
