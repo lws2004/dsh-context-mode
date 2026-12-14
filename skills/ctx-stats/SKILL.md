@@ -1,11 +1,6 @@
 ---
 name: ctx-stats
-description: |
-  Show how much context window context-mode saved this session.
-  Displays token consumption, context savings ratio, and per-tool breakdown.
-  Read-only — shows stats only, no reset capability.
-  To wipe the knowledge base entirely, use ctx_purge instead.
-  Trigger: /context-mode:ctx-stats
+description: "Show how much context window context-mode saved this session.\nDisplays token consumption, context savings ratio, and per-tool breakdown.\nRead-only — shows stats only, no reset capability.\nTo wipe the knowledge base entirely, use ctx_purge instead.\nTrigger: /context-mode:ctx-stats\n"
 user-invocable: true
 ---
 
@@ -24,3 +19,4 @@ Show context savings for the current session.
 ## Purge
 
 - **`ctx_purge(confirm: true)`** — Permanently deletes all indexed content from the knowledge base. Use `/context-mode:ctx-purge` for this.
+

@@ -1,9 +1,6 @@
 ---
 name: ctx-search
-description: |
-  Search context-mode's persistent FTS5 knowledge base for previously indexed
-  local project content, documentation, or session memory.
-  Trigger: /context-mode:ctx-search
+description: "Search context-mode's persistent FTS5 knowledge base for previously indexed\nlocal project content, documentation, or session memory.\nTrigger: /context-mode:ctx-search\n"
 user-invocable: true
 ---
 
@@ -33,3 +30,4 @@ context-mode search "authentication middleware" --source project:<name> --limit 
 ```
 
 6. If the index is empty, tell the user to run `/context-mode:ctx-index` or `context-mode index <path>` first.
+

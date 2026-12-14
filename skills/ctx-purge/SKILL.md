@@ -1,10 +1,6 @@
 ---
 name: ctx-purge
-description: |
-  Purge the context-mode knowledge base. Permanently deletes indexed content by scope and resets stats.
-  Destructive and irreversible; disabled by default in the DSH adapter.
-  No dry-run or tool-level confirm field exists in the vendored engine.
-  Trigger: /context-mode:ctx-purge
+description: "Purge the context-mode knowledge base. Permanently deletes indexed content by scope and resets stats.\nDestructive and irreversible; disabled by default in the DSH adapter.\nNo dry-run or tool-level confirm field exists in the vendored engine.\nTrigger: /context-mode:ctx-purge\n"
 user-invocable: true
 ---
 
@@ -52,3 +48,4 @@ Permanently deletes context-mode data in the vendored DSH adapter. Three selecto
 - `ctx_stats` is read-only — shows statistics only.
 - `/clear` and `/compact` do NOT affect any context-mode data.
 - There is no undo. Re-index content if you need it again.
+
