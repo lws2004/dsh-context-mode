@@ -86,6 +86,32 @@ state-changing commands out of a batch.
   stay server-side.
 - Do not re-index output that is already in the conversation.
 
+## DSH runtime specifics (do not skip)
+
+These four tools are native DSH tools bridged from a sandboxed MCP child. The
+bridge rewrites arguments and output, which changes how calls should be written:
+
+- **`language` is required and has no default.** Use `shell` for the same
+  command; reach for python/javascript only when you must aggregate, parse, or
+  filter before printing.
+- **`ctx_execute` / `ctx_batch` have no `workdir`.** Their cwd is the home dir
+  (`/Users/lanws`). Use absolute paths, or start `code` with
+  `cd <session cwd> && ...` on the first line.
+- **stderr is not returned.** Append `2>&1` to any command whose errors matter.
+- **Large files: use the `file` parameter**, then read the path from the
+  `CTX_FILE` environment variable instead of inlining the bytes into `code`.
+- **`intent` turns overflow into searchable context.** When output may be
+  large, set `intent` to your query terms: matching sections come back and the
+  full output is indexed, reachable later via `ctx_search`. An oversized result
+  spilled to disk is not a loss — it is a `ctx_search`-able source. Search it
+  instead of re-running the command.
+- **Always print.** stdout is the only channel back to DSH; no output means a
+  wasted call. Print answers (IDs, paths, line numbers, exact values), not
+  counts.
+- `ctx_search` scope: `session` / `worktree` / `project`; `source: "decision"`
+  isolates conclusions the user settled. `sort: "timeline"` + `after` pages
+  chronologically, `offset` pages by relevance.
+
 ## Tool map
 
 | Need | Tool |
