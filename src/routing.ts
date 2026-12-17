@@ -85,6 +85,8 @@ const NARROWING_PATTERNS: readonly RegExp[] = [
   /(^|\s)-\d+(?::\d+)?(\s|$)/,
   /(^|\s)(--max-count|--max-results|--limit|max_count|max_results|limit)=\d+(\s|$)/,
   /^(git\s+status|git\s+diff\s+--stat|rg|ripgrep|ag|ack|grep|egrep|fgrep|fd)\b/,
+  // show/diff 的统计标志是汇总输出(单提交/工作区变更), 与 --stat 同类; git log 无数量限制时仍拦。
+  /^(git\s+(show|diff)\b[^|]*\s--(stat|shortstat|numstat|summary)(\s|$))/,
   /^(bat|head|tail|sed|awk|cut|jq|yq)\b[^|]*\s+\/?[\w.\/-]+(\s|$)/,
 ]
 

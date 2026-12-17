@@ -20,6 +20,9 @@ const cases = [
   ['cat', true],
   ['wc -l a b', false],
   ['find . -name x', true],
+  ['git show HEAD --stat', false],
+  ['git diff --numstat', false],
+  ['git log --stat', true],
 ]
 
 let failed = 0
