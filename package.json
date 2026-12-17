@@ -53,6 +53,7 @@
     "build": "node scripts/patch-vendor-dsh-adapter.mjs && tsc -p tsconfig.json",
     "smoke": "node scripts/smoke.mjs",
     "verify:vendor": "node scripts/verify-vendor-adapter.mjs",
+    "verify:routing": "node scripts/verify-routing.mjs",
     "verify": "pnpm build && pnpm verify:vendor && pnpm smoke",
     "clean": "node -e \"require('node:fs').rmSync('lib', { recursive: true, force: true })\""
   },

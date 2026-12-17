@@ -39,7 +39,8 @@ const FLOOD_COMMAND_PATTERNS: readonly RegExp[] = [
   // Unbounded file dumps with no range or line-count cap.
   /^(cat|bat|nl|tac|xxd|od|strings)\b/,
   // wc 是聚合计数, 输出行数与参数个数线性, 不属于无界 dump。
-  /^(find|tree|du|df)\b/,
+  /^(find|tree|du)\b/,
+  // df 每个挂载点一行, 体量与主机挂载数线性, 不是无界 dump。
   // Log and stream readers.
   /^(journalctl|dmesg|log\s+show|syslog)\b/,
   // Unbounded repository history.
@@ -57,6 +58,21 @@ const FLOOD_COMMAND_PATTERNS: readonly RegExp[] = [
  * a count/head/range flag, redirected to a file, or reading a single file.
  * These keep data out of context, so they stay allowed.
  */
+/** 流式/跟随模式: 会一直输出或挂住进程, 收窄写法救不回来。 */
+const FOLLOW_PATTERNS: readonly RegExp[] = [
+  /^(tail|journalctl|dmesg)\b[^|]*\s(-f|-F|--follow|--follow-new|-w)(\s|$)/,
+]
+
+/** 汇总类命令: 输出体量与参数个数线性, 不是无界 dump。 */
+const SUMMARY_PATTERNS: readonly RegExp[] = [
+  /^(du|df)\s+-[a-zA-Z]*s[a-zA-Z]*(\s|$)/,
+  /^(du|df)\s+--summary(\s|$)/,
+  /^(du|df)\s+-[a-zA-Z]*h[a-zA-Z]*(\s|$)/,
+]
+
+/** 单文件 cat: 体量等于该文件大小且只读一次, 与多文件 dump 区分。 */
+const CAT_SINGLE_FILE = /^cat\s+(?:-[a-zA-Z]+\s+)*\/?[\w.\/@-]+$/
+
 const NARROWING_PATTERNS: readonly RegExp[] = [
   // Metadata lookups print one value (or a bounded list), not a data payload.
   /^(npm|pnpm|yarn|bun)\s+view\b/,
@@ -69,7 +85,7 @@ const NARROWING_PATTERNS: readonly RegExp[] = [
   /(^|\s)-\d+(?::\d+)?(\s|$)/,
   /(^|\s)(--max-count|--max-results|--limit|max_count|max_results|limit)=\d+(\s|$)/,
   /^(git\s+status|git\s+diff\s+--stat|rg|ripgrep|ag|ack|grep|egrep|fgrep|fd)\b/,
-  /^(cat|bat|head|tail|sed|awk|cut|jq|yq)\b[^|]*\s+\/?[\w.\/-]+(\s|$)/,
+  /^(bat|head|tail|sed|awk|cut|jq|yq)\b[^|]*\s+\/?[\w.\/-]+(\s|$)/,
 ]
 
 /** Interpreter invocations that can run fetch/read/traversal code inline. */
@@ -166,7 +182,10 @@ export function isFloodingSegment(segment: string): boolean {
   if (value.length === 0) return false
   const heredoc = heredocBody(value)
   if (heredoc !== undefined && scriptRisk(heredoc) !== undefined) return true
+  if (FOLLOW_PATTERNS.some(pattern => pattern.test(value))) return true
   if (NARROWING_PATTERNS.some(pattern => pattern.test(value))) return false
+  if (SUMMARY_PATTERNS.some(pattern => pattern.test(value))) return false
+  if (/^cat\s/.test(value)) return !CAT_SINGLE_FILE.test(value)
   if (SAFE_COMMAND_PATTERNS.some(pattern => pattern.test(value))) return false
   const inline = INLINE_SCRIPT.exec(value)
   if (inline !== null) {
