@@ -63,6 +63,15 @@
 **为什么这样切**：工具层回答"数据放哪、怎么查"，策略层回答"上下文塞什么"。
 策略层完全不依赖工具包 —— 你换掉任何一边，另一边照常工作。
 
+
+> **检查点恢复指针（借鉴 pi 的可行性结论）**：pi 侧在压缩检查点里写
+> `ctx_search(scope:"session", sort:"timeline")` 指针，压缩后有确定路径找回被压内容。
+> DSH 侧做不到同款：`dsh-compaction-basic` 的 `frameSummary()`（把摘要包进
+> `<compacted-summary>` 并加 preamble）是模块内部函数、非扩展点，`summarize()`
+> 是唯一子类 hook，本插件无权往检查点加行。要实现只能换引擎（即安装
+> `dsh-context-mode-compaction`，它正是替换 basic 引擎的）。当前退路：precompact
+> 归档时注入的 `ctx_search(scope:"session")` 提示 + skill/ROUTING_TEXT 里的
+> 恢复指引，属「软指针」，靠模型主动查。
 ---
 
 ## 三、运行逻辑

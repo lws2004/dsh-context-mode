@@ -11,7 +11,7 @@ import Skills from '@deepseek-ai/dsh-skill'
 import * as plugin from '../lib/types/index.js'
 import { __spillRecordsForTests, installOutputContainment } from '../lib/types/output-containment.js'
 import { classify, installPrecompactArchive, isInjectedContext, statesAConcreteValue } from '../lib/types/precompact.js'
-import { heredocBody, isFloodingSegment, isSafeCurlWget, scriptRisk, stripQuotedContent } from '../lib/types/routing.js'
+import { heredocBody, stdoutWrapperRisk, isFloodingSegment, isSafeCurlWget, scriptRisk, stripQuotedContent } from '../lib/types/routing.js'
 
 const ctx = new Context()
 ctx.logger = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined }
@@ -73,6 +73,7 @@ try {
   assert.equal(isFloodingSegment('tail -f /var/log/x', [/.*/], []), true)
   assert.equal(isSafeCurlWget('curl -s -o /tmp/x.json http://x'), true)
   assert.ok(heredocBody('python <<EOF\nprint(1)\nEOF')?.includes('print(1)'))
+  assert.equal(stdoutWrapperRisk('echo hi | tee /dev/stdout'), 'stdout wrapper')
 
   // containment spill
   const spillDir = mkdtempSync(join(tmpdir(), 'dsh-cm-spill-'))

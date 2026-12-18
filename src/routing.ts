@@ -96,6 +96,9 @@ const INLINE_SCRIPT = /^(python|python3|node|ruby|perl|deno|bun)\s+-[ce]\b/
 const HEREDOC_SCRIPT = /^(python|python3|node|ruby|perl|deno|bun)(?:\s+-[\w-]*)*\s+<<-?\s*["']?([\w-]+)["']?/
 /** Features that turn a tiny one-liner into a host- or repo-sized read. */
 const BULK_OUTPUT = /(\bimport\s+(?:os|pathlib|path)\b|os\.walk|glob\s*\(|readdir|listdir|open\s*\(|requests\.|urllib|fetch\s*\(|subprocess|exec\s*\(|system\s*\()/
+/** Shell wrappers that pipe a body into the conversation instead of indexing it. */
+const STDOUT_WRAPPER = /(^|\s)(tee\s|bash\s+-c\s|sh\s+-c\s|xargs\s)/i
+
 
 /** Return a short reason when script body is likely to emit bulk output. */
 export function scriptRisk(body: string): string | undefined {
@@ -106,6 +109,11 @@ export function scriptRisk(body: string): string | undefined {
   if (token.startsWith('open')) return 'file read'
   if (token.startsWith('requests.') || token === 'urllib' || token.startsWith('fetch(')) return 'network body'
   return 'subprocess output'
+}
+
+/** Whether a command routes a body straight to stdout (a subagent-style wrapper). */
+export function stdoutWrapperRisk(body: string): string | undefined {
+  return STDOUT_WRAPPER.test(body) ? 'stdout wrapper' : undefined
 }
 
 /** Extract a heredoc body for an interpreter command, if present. */
@@ -140,6 +148,12 @@ export interface RoutingPatternOverrides {
   readonly floodCommands?: readonly RegExp[]
 }
 
+/** Keep the denial message to one readable line of the offending command. */
+function firstLine(command: string): string {
+  const clipped = command.trim().split('\n')[0] ?? ''
+  return clipped.length <= 120 ? clipped : clipped.slice(0, 119) + '…'
+}
+
 export function installBashRoutingGuard(
   tools: ToolRuntime,
   onBlocked?: (reason: ObservedRouteReason) => void,
@@ -159,7 +173,7 @@ export function installBashRoutingGuard(
 
     if (BLOCKED_HTTP_PATTERNS.some(pattern => pattern.test(stripped))) {
       onBlocked?.('inline-http')
-      return 'Use ctx_execute to fetch and process in the sandbox instead of inline HTTP clients. Raw fetch/requests/http output floods the context window.'
+      return 'Inline HTTP floods context. Use the sandbox tool directly: ctx_execute({language:"javascript",code:"const r = await fetch(URL); console.log(await r.text())"}) and print only the answer. For a raw file, ctx_execute({language:"shell",code:"curl -s URL -o /tmp/x && wc -c /tmp/x"}).'
     }
 
     const segments = stripped.split(/\s*(?:&&|\|\||;|\n)\s*/).filter(segment => segment.trim().length > 0)
@@ -168,22 +182,22 @@ export function installBashRoutingGuard(
       const unsafe = curlWget.some(segment => !isSafeCurlWget(segment))
       if (unsafe) {
         onBlocked?.('curl-stdout')
-        return 'Use ctx_execute to fetch and process in the sandbox instead of inline HTTP clients. Raw curl/wget output floods the context window. For an escape hatch, use silent + file output: `curl -s -o /tmp/x.json URL` or `wget -q -O /tmp/x.json URL`.'
+      return 'Inline HTTP floods context. Use the sandbox tool directly: ctx_execute({language:"javascript",code:"const r = await fetch(URL); console.log(await r.text())"}) and print only the answer. For a raw file, ctx_execute({language:"shell",code:"curl -s URL -o /tmp/x && wc -c /tmp/x"}).'
       }
     }
 
     const flood = segments.find(segment => isFloodingSegment(segment, safeCommands, floodCommands))
     if (flood !== undefined) {
-      const inlineRisk = INLINE_SCRIPT.exec(flood.trim()) !== null || riskyHeredoc
+      const inlineRisk = INLINE_SCRIPT.exec(flood.trim()) !== null || riskyHeredoc || stdoutWrapperRisk(flood) !== undefined || stdoutWrapperRisk(heredocBody(flood) ?? '') !== undefined
       if (inlineRisk) {
         onBlocked?.('inline-script-risk')
-        return 'Use ctx_execute instead of an inline interpreter script: this script reads files, walks directories, fetches network data, or spawns processes and may flood the context.'
+      return 'Inline script may walk directories or spawn processes and flood context. Run it in the sandbox instead: ctx_execute({language:"javascript",code:...}) or ctx_execute({language:"shell",code:"COMMAND | head -50"}); print only the answer.'
       }
       onBlocked?.('flood-command')
       return [
         'Run this through ctx_execute instead of Bash: this command is likely to produce a large output.',
         `Use language "shell" for the same command and print only the summary you need: \`${firstLine(flood)}\`.`,
-        'For file analysis, use a small snippet that aggregates or filters before printing; use ctx_batch when several commands belong together.',
+        'Print only the answer: e.g. ctx_execute({language:"shell",code:"COMMAND | head -40"}) or ctx_batch for several commands.',
         'If the raw output is genuinely required, redirect it to a file and read that file: `COMMAND > /tmp/out.txt`.',
       ].join(' ')
     }
@@ -236,10 +250,4 @@ export function isSafeCurlWget(segment: string): boolean {
   if (isWget && /\s(-O|--output-document)\s+(-|\/dev\/stdout)(\s|$)/.test(value)) return false
   if (/\s(-v|--verbose|--trace)\b/.test(value)) return false
   return isCurl ? /\s-[a-zA-Z]*s|--silent/.test(value) : /\s-[a-zA-Z]*q|--quiet/.test(value)
-}
-
-/** Keep the denial message to one readable line of the offending command. */
-function firstLine(command: string): string {
-  const clipped = command.trim().split('\n')[0] ?? ''
-  return clipped.length <= 120 ? clipped : `${clipped.slice(0, 119)}…`
 }
