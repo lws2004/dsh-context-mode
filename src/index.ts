@@ -13,7 +13,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ToolRuntime } from '@deepseek-ai/dsh-tools'
 import type { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import z from '@deepseek-ai/schemastery'
-import { buildCjkQuery, segmentCjk } from './cjk.js'
 import { installOutputContainment } from './output-containment.js'
 import { installPrecompactArchive } from './precompact.js'
 import { installBashRoutingGuard } from './routing.js'
@@ -145,7 +144,7 @@ export function createToolResolver(ctx: Context, tools: ToolRuntime) {
 
 export type ToolResolver = ReturnType<typeof createToolResolver>
 
-/** Call a discovered context-mode tool via the tools service, with CJK argument adaptation. */
+/** Call a discovered context-mode tool via the tools service. */
 async function callContextTool(
   tools: ToolRuntime,
   resolver: ToolResolver,
@@ -155,13 +154,8 @@ async function callContextTool(
 ): Promise<void> {
   const name = resolver.resolve(raw)
   if (name === undefined) { resolver.warnMissing(raw); return }
-  const adapted = { ...args }
-  if (raw === 'ctx_index' && typeof adapted.content === 'string') adapted.content = segmentCjk(adapted.content)
-  if (raw === 'ctx_search' && Array.isArray(adapted.queries)) {
-    adapted.queries = adapted.queries.map(q => typeof q === 'string' ? buildCjkQuery(q) : q)
-  }
   const result = await tools.execute({
-    calls: [{ type: 'tool-call', id: `dsh-context-mode-${raw}-${Date.now()}` as never, name, arguments: JSON.stringify(adapted) }],
+    calls: [{ type: 'tool-call', id: `dsh-context-mode-${raw}-${Date.now()}` as never, name, arguments: JSON.stringify(args) }],
     signal,
   })
   const outcome = result.results[0]?.result
