@@ -102,6 +102,13 @@ function resolveRoutingSectionOrder(systemPrompt: SystemPrompt): number {
 }
 
 /** Stable raw names of the context-mode tools provided by the agent MCP hub. */
+/** Injected when the agent MCP hub provides no context-mode tools. */
+const FALLBACK_ROUTING_TEXT = [
+  'Context-mode tools are NOT available from the agent MCP hub in this session.',
+  'Large-output containment and pre-compaction archiving are inactive; do not attempt to call ctx_* tools.',
+  'Use bounded native commands (rg/fd/head/tail) and keep output small instead.',
+].join('\n')
+
 const CTX_TOOLS = ['ctx_execute', 'ctx_batch', 'ctx_index', 'ctx_search'] as const
 type CtxTool = (typeof CTX_TOOLS)[number]
 
@@ -112,6 +119,7 @@ type CtxTool = (typeof CTX_TOOLS)[number]
  */
 export function createToolResolver(ctx: Context, tools: ToolRuntime) {
   let cache: Map<string, string> | undefined
+  const warned = new Set<string>()
   const scan = (): Map<string, string> => {
     const out = new Map<string, string>()
     const defs = tools.getAll()
@@ -126,8 +134,13 @@ export function createToolResolver(ctx: Context, tools: ToolRuntime) {
     return cache.get(raw)
   }
   const invalidate = (): void => { cache = undefined }
+  const warnMissing = (raw: CtxTool): void => {
+    if (warned.has(raw)) return
+    warned.add(raw)
+    ctx.logger.warn('dsh-context-mode: context-mode tool ' + raw + ' is not provided by the agent MCP hub; its backed features (archiving/spill indexing) are inactive. Enable the context-mode server for this agent in the MCP hub.')
+  }
   const changeDisposer = ctx.on('tools/change', invalidate)
-  return { resolve, invalidate, dispose: changeDisposer }
+  return { resolve, invalidate, warnMissing, dispose: changeDisposer }
 }
 
 export type ToolResolver = ReturnType<typeof createToolResolver>
@@ -141,7 +154,7 @@ async function callContextTool(
   signal: AbortSignal,
 ): Promise<void> {
   const name = resolver.resolve(raw)
-  if (name === undefined) return
+  if (name === undefined) { resolver.warnMissing(raw); return }
   const adapted = { ...args }
   if (raw === 'ctx_index' && typeof adapted.content === 'string') adapted.content = segmentCjk(adapted.content)
   if (raw === 'ctx_search' && Array.isArray(adapted.queries)) {
@@ -175,6 +188,8 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const disposers: Array<() => void> = []
   const resolver = createToolResolver(ctx, tools)
   disposers.push(resolver.dispose)
+  const indexTool = resolver.resolve('ctx_index')
+  if (indexTool === undefined) resolver.warnMissing('ctx_index')
   ctx.effect(() => () => { for (const dispose of disposers.splice(0)) dispose() }, 'dsh-context-mode governance')
 
   disposers.push(installBashRoutingGuard(tools, reason => {
@@ -200,7 +215,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     disposers.push(systemPrompt.section({
       name: 'dsh-context-mode:routing',
       order: resolveRoutingSectionOrder(systemPrompt),
-      text: ({ scope }) => hasCtxTool(tools, scope) ? ROUTING_TEXT : '',
+      text: ({ scope }) => hasCtxTool(tools, scope) ? ROUTING_TEXT : FALLBACK_ROUTING_TEXT,
     }))
   }
   ctx.logger.info(`dsh-context-mode: governance installed (${disposers.length} disposers)`)

@@ -26,7 +26,6 @@ export interface Config {
 export declare const Config: Schemastery<Config>;
 /** Routing guidance. Tool names are described generically; the agent resolves the prefixed form. */
 export declare const ROUTING_TEXT: string;
-/** Stable raw names of the context-mode tools provided by the agent MCP hub. */
 declare const CTX_TOOLS: readonly ["ctx_execute", "ctx_batch", "ctx_index", "ctx_search"];
 type CtxTool = (typeof CTX_TOOLS)[number];
 /**
@@ -37,6 +36,7 @@ type CtxTool = (typeof CTX_TOOLS)[number];
 export declare function createToolResolver(ctx: Context, tools: ToolRuntime): {
     resolve: (raw: CtxTool) => string | undefined;
     invalidate: () => void;
+    warnMissing: (raw: CtxTool) => void;
     dispose: () => boolean;
 };
 export type ToolResolver = ReturnType<typeof createToolResolver>;

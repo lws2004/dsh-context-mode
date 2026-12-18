@@ -29,6 +29,8 @@ try {
   const fakeTool = { name: 'mcp__magpie__context-mode__ctx_index', description: 'index', parameters: { type: 'object', properties: {} }, output: { schema: { type: 'string' }, render: () => [] }, execute: async () => ({ text: 'ok' }) }
   const unregister = ctx.tools.register(fakeTool)
   const resolveCtx = new Context()
+  const warned = []
+  resolveCtx.logger = { debug: () => undefined, info: () => undefined, warn: m => warned.push(String(m)), error: () => undefined }
   const resolver = plugin.createToolResolver(resolveCtx, ctx.tools)
   assert.equal(resolver.resolve('ctx_index'), 'mcp__magpie__context-mode__ctx_index', 'discovers prefixed tool by raw-name suffix')
   assert.equal(resolver.resolve('ctx_search'), undefined, 'unregistered tool resolves undefined')
@@ -37,6 +39,9 @@ try {
   assert.equal(resolver.resolve('ctx_index'), 'mcp__magpie__context-mode__ctx_index', 'cached across calls')
   resolver.invalidate()
   assert.equal(resolver.resolve('ctx_index'), undefined, 'invalidate rescans')
+  resolver.warnMissing('ctx_index')
+  resolver.warnMissing('ctx_index')
+  assert.equal(warned.filter(w => w.includes('not provided')).length, 1, 'missing tool warns once (deduped)')
   resolver.dispose()
   const keepTool = ctx.tools.register(fakeTool)
   const bridgeFiber = ctx.plugin(plugin, { disabledTools: ['ctx_doctor', 'ctx_insight', 'ctx_purge', 'ctx_resume', 'ctx_stats', 'ctx_upgrade'] })
