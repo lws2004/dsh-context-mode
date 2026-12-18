@@ -66,6 +66,16 @@ try {
     executeSchema?.description?.includes('prints only the answer'),
     'ctx_execute keeps the upstream think-in-code contract',
   )
+  assert.match(
+    executeSchema?.parameters?.properties?.summary?.description ?? '',
+    /^Boolean, not a string/,
+    'ctx_execute summary parameter says it is a boolean',
+  )
+  assert.match(
+    executeSchema?.parameters?.properties?.background?.description ?? '',
+    /^Boolean, not a string/,
+    'ctx_execute background parameter says it is a boolean',
+  )
   const batchSchema = schemas.find(tool => tool.name === 'ctx_batch')
   assert.ok(batchSchema, 'ctx_batch is registered with the upstream v2 name')
   const registeredSkills = ctx.get('skills')
@@ -448,6 +458,22 @@ try {
   const result = resultBatch.results[0]?.result
   assert.equal(result.isError, false, 'ctx_execute succeeds')
   assert.ok(result.content.some(block => block.type === 'text' && block.text.includes('4')), 'ctx_execute output reaches DSH')
+
+  const badBatch = await tools.execute({
+    calls: [{
+      type: 'tool-call',
+      id: 'dsh-context-mode-smoke-bad-summary',
+      name: 'ctx_execute',
+      arguments: JSON.stringify({ language: 'shell', code: 'echo 4', summary: 'true' }),
+    }],
+    signal: new AbortController().signal,
+  })
+  const bad = badBatch.results[0]?.result
+  assert.equal(bad.isError, true, 'ctx_execute rejects a quoted boolean')
+  const badText = bad.content.map(block => block.text ?? '').join('\n')
+  assert.match(badText, /summary: Invalid input: expected boolean, received string/)
+  assert.match(badText, /pass a JSON boolean: true or false, not a quoted string/)
+  assert.match(badText, /summary:true/, 'the corrected call repairs the quoted boolean')
 
   await bridgeFiber.dispose()
   assert.equal(tools.get('ctx_execute'), undefined, 'disposing the plugin unregisters its tools')
