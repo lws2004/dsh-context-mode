@@ -1,6 +1,6 @@
 import type { ToolRuntime } from '@deepseek-ai/dsh-tools';
 /** Return a short reason when script body is likely to emit bulk output. */
-export declare function scriptRisk(body: string): string | undefined;
+export declare function scriptRisk(body: string, cwd?: string, language?: string): string | undefined;
 /** Whether a command routes a body straight to stdout (a subagent-style wrapper). */
 export declare function stdoutWrapperRisk(body: string): string | undefined;
 /** Extract a heredoc body for an interpreter command, if present. */
