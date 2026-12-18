@@ -14,6 +14,12 @@ export declare const name = "dsh-context-mode";
 export interface Config {
     /** Whether to install the governance layer. */
     enabled?: boolean;
+    /** Load context-mode in-process (per-Session engine) instead of via agent MCP. */
+    inprocess?: boolean;
+    /** Path to context-mode/pi/index.js when inprocess is on. */
+    enginePath?: string;
+    /** Engine data root override (CONTEXT_MODE_DATA_DIR). */
+    engineDataDir?: string;
     /** Archive the transcript into the knowledge base when compaction begins. */
     precompact?: boolean;
     /** Query terms used to keep a relevant excerpt from oversized tool results. */

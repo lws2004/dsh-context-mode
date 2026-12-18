@@ -16,6 +16,7 @@ import z from '@deepseek-ai/schemastery'
 import { installOutputContainment } from './output-containment.js'
 import { installPrecompactArchive } from './precompact.js'
 import { installBashRoutingGuard } from './routing.js'
+import { createEngine } from './engine.js'
 
 export const name = 'dsh-context-mode'
 
@@ -23,6 +24,12 @@ export const name = 'dsh-context-mode'
 export interface Config {
   /** Whether to install the governance layer. */
   enabled?: boolean
+  /** Load context-mode in-process (per-Session engine) instead of via agent MCP. */
+  inprocess?: boolean
+  /** Path to context-mode/pi/index.js when inprocess is on. */
+  enginePath?: string
+  /** Engine data root override (CONTEXT_MODE_DATA_DIR). */
+  engineDataDir?: string
   /** Archive the transcript into the knowledge base when compaction begins. */
   precompact?: boolean
   /** Query terms used to keep a relevant excerpt from oversized tool results. */
@@ -39,6 +46,9 @@ const DEFAULT_DISABLED_SKILLS = [
 
 export const Config: Schemastery<Config> = z.object({
   enabled: z.boolean().default(true),
+  inprocess: z.boolean().default(true),
+  enginePath: z.string().default(''),
+  engineDataDir: z.string().default(''),
   precompact: z.boolean().default(true),
   contextQueries: z.array(z.string()).default([]),
   keepTools: z.array(z.string()).default([]),
@@ -151,8 +161,9 @@ async function callContextTool(
   raw: CtxTool,
   args: Record<string, unknown>,
   signal: AbortSignal,
+  inprocess = false,
 ): Promise<void> {
-  const name = resolver.resolve(raw)
+  const name = inprocess ? raw : resolver.resolve(raw)
   if (name === undefined) { resolver.warnMissing(raw); return }
   const result = await tools.execute({
     calls: [{ type: 'tool-call', id: `dsh-context-mode-${raw}-${Date.now()}` as never, name, arguments: JSON.stringify(args) }],
@@ -166,6 +177,9 @@ async function callContextTool(
 export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const resolved = {
     enabled: config.enabled ?? true,
+    inprocess: config.inprocess ?? true,
+    enginePath: config.enginePath ?? '',
+    engineDataDir: config.engineDataDir ?? '',
     precompact: config.precompact ?? true,
     contextQueries: config.contextQueries ?? [],
     keepTools: config.keepTools ?? [],
@@ -182,8 +196,26 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const disposers: Array<() => void> = []
   const resolver = createToolResolver(ctx, tools)
   disposers.push(resolver.dispose)
-  const indexTool = resolver.resolve('ctx_index')
-  if (indexTool === undefined) resolver.warnMissing('ctx_index')
+
+  // In-process mode: load the engine and register its ctx_* tools as native
+  // DSH tools. projectKey then resolves against each Session's workspace.
+  if (resolved.inprocess) {
+    try {
+      const engine = await createEngine(ctx, {
+        enginePath: resolved.enginePath || undefined,
+        dataDir: resolved.engineDataDir || undefined,
+      })
+      for (const definition of engine.definitions) {
+        disposers.push(tools.register(definition))
+      }
+      disposers.push(engine.dispose)
+    } catch (error) {
+      ctx.logger.warn('dsh-context-mode: in-process engine failed to load; ctx_* tools unavailable: ' + String(error))
+    }
+  } else {
+    const indexTool = resolver.resolve('ctx_index')
+    if (indexTool === undefined) resolver.warnMissing('ctx_index')
+  }
   ctx.effect(() => () => { for (const dispose of disposers.splice(0)) dispose() }, 'dsh-context-mode governance')
 
   disposers.push(installBashRoutingGuard(tools, reason => {
@@ -193,12 +225,12 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     queries: resolved.contextQueries,
     keepTools: resolved.keepTools,
     index: async (path, source, signal) => {
-      await callContextTool(tools, resolver, 'ctx_index', { path, source }, signal)
+      await callContextTool(tools, resolver, 'ctx_index', { path, source }, signal, resolved.inprocess)
     },
   }))
   disposers.push(installPrecompactArchive(ctx, { enabled: resolved.precompact }, {
     index: async (path, source, signal) => {
-      await callContextTool(tools, resolver, 'ctx_index', { path, source }, signal)
+      await callContextTool(tools, resolver, 'ctx_index', { path, source }, signal, resolved.inprocess)
     },
   }))
   const skillDisposer = registerBundledSkills(ctx, resolved.disabledTools)
@@ -207,10 +239,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const systemPrompt = ctx.get('systemPrompt', false) as SystemPrompt | undefined
   if (systemPrompt !== undefined) {
     disposers.push(systemPrompt.section({
-      name: 'dsh-context-mode:routing',
-      order: resolveRoutingSectionOrder(systemPrompt),
-      text: ({ scope }) => hasCtxTool(tools, scope) ? ROUTING_TEXT : FALLBACK_ROUTING_TEXT,
-    }))
+    name: 'dsh-context-mode:routing',
+    order: resolveRoutingSectionOrder(systemPrompt),
+    text: ({ scope }) => (resolved.inprocess || hasCtxTool(tools, scope)) ? ROUTING_TEXT : FALLBACK_ROUTING_TEXT,
+  }))
   }
   ctx.logger.info(`dsh-context-mode: governance installed (${disposers.length} disposers)`)
 }

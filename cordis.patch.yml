@@ -1,9 +1,9 @@
 # dsh-context-mode bundle patch.
-# The row-level inject guarantees the two optional DSH services are mounted
-# before the adapter discovers the agent-MCP context-mode tools.
+# Row-level inject guarantees tools, systemPrompt and workingDirectory are
+# mounted before the adapter registers its in-process ctx_* tools.
 - insert:
     - id: dsh-context-mode
       name: 'dsh-context-mode'
-      inject: [tools, systemPrompt]
+      inject: [tools, systemPrompt, workingDirectory]
       config:
         enabled: true
