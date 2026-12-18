@@ -69,6 +69,8 @@ function engineText(value: unknown): string {
  */
 export async function createEngine(ctx: Context, config: EngineConfig): Promise<{
   definitions: ToolDefinition[]
+  /** Index a file into an existing Session's engine instance (governance path). */
+  indexFor(sessionId: string, args: Record<string, unknown>): Promise<void>
   dispose(): void
 }> {
   const enginePath = config.enginePath || DEFAULT_ENGINE
@@ -98,6 +100,15 @@ export async function createEngine(ctx: Context, config: EngineConfig): Promise<
 
   // Collect tool metadata from a throwaway instance (schema is static).
   const template = build(process.cwd(), 'dsh-template')
+  // Reuse a Session's engine instance; create it on first tool call.
+  const instanceFor = (sessionId: string, cwdOf: () => string): SessionEngine => {
+    let instance = instances.get(sessionId)
+    if (instance === undefined) {
+      instance = build(cwdOf(), sessionId)
+      instances.set(sessionId, instance)
+    }
+    return instance
+  }
   const definitions: ToolDefinition[] = [...template.tools.values()].map(tool => ({
     name: tool.name,
     description: tool.description,
@@ -108,23 +119,19 @@ export async function createEngine(ctx: Context, config: EngineConfig): Promise<
     },
     async execute(args: unknown, exec: { agent?: { session: { id?: unknown } }; signal: AbortSignal }): Promise<unknown> {
       const session = exec.agent?.session
-      let instance: SessionEngine | undefined
-      if (session !== undefined) {
-        const key = String((session as { id?: unknown }).id ?? '')
-        instance = instances.get(key)
-        if (instance === undefined) {
-          const cwd = wd.get(session)
-          instance = build(cwd, key)
-          instances.set(key, instance)
-        }
-      } else {
-        instance = template
-      }
+      const instance = session === undefined
+        ? template
+        : instanceFor(String((session as { id?: unknown }).id ?? ''), () => wd.get(session))
       const bound = instance.tools.get(tool.name) ?? tool
       return engineText(await bound.execute(tool.name, args, exec.signal))
     },
   }))
 
   ctx.logger.info(`dsh-context-mode: engine loaded in-process (${definitions.length} tools)`)
-  return { definitions, dispose: () => instances.clear() }
+  const indexFor = async (sessionId: string, args: Record<string, unknown>): Promise<void> => {
+    const instance = instances.get(sessionId) ?? template
+    const indexTool = instance.tools.get('ctx_index')
+    if (indexTool !== undefined) await indexTool.execute('ctx_index', args, new AbortController().signal)
+  }
+  return { definitions, indexFor, dispose: () => instances.clear() }
 }

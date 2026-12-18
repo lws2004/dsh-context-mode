@@ -51,7 +51,7 @@ export interface PrecompactOptions {
 }
 
 /** Index a saved transcript slice into the knowledge base. */
-export type IndexFn = (path: string, source: string, signal: AbortSignal) => Promise<void>
+export type IndexFn = (path: string, source: string, signal: AbortSignal, sessionId?: string) => Promise<void>
 
 /** Runtime dependencies supplied by the plugin, decoupled from any MCP transport. */
 export interface PrecompactDeps {
@@ -216,7 +216,7 @@ async function archive(
       // Index by path: the payload stays on disk instead of riding in MCP JSON.
       // Segment before writing so FTS5 still sees one token per CJK character.
       writeFileSync(file, segmentCjk(text), 'utf8')
-      await index(file, `session/${key}/${layer}${part > 1 ? `/part-${part}` : ''}`, new AbortController().signal)
+      await index(file, `session/${key}/${layer}${part > 1 ? `/part-${part}` : ''}`, new AbortController().signal, key)
     } catch {
       // Best-effort: a failed index must not break the compaction path.
     } finally {

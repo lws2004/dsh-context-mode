@@ -41,7 +41,7 @@ export interface PrecompactOptions {
     readonly injectedMarkers?: readonly string[];
 }
 /** Index a saved transcript slice into the knowledge base. */
-export type IndexFn = (path: string, source: string, signal: AbortSignal) => Promise<void>;
+export type IndexFn = (path: string, source: string, signal: AbortSignal, sessionId?: string) => Promise<void>;
 /** Runtime dependencies supplied by the plugin, decoupled from any MCP transport. */
 export interface PrecompactDeps {
     readonly index: IndexFn;

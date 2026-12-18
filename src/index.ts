@@ -199,9 +199,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
 
   // In-process mode: load the engine and register its ctx_* tools as native
   // DSH tools. projectKey then resolves against each Session's workspace.
+  let engine: Awaited<ReturnType<typeof createEngine>> | undefined
   if (resolved.inprocess) {
     try {
-      const engine = await createEngine(ctx, {
+      engine = await createEngine(ctx, {
         enginePath: resolved.enginePath || undefined,
         dataDir: resolved.engineDataDir || undefined,
       })
@@ -224,13 +225,15 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   disposers.push(installOutputContainment(ctx, {
     queries: resolved.contextQueries,
     keepTools: resolved.keepTools,
-    index: async (path, source, signal) => {
-      await callContextTool(tools, resolver, 'ctx_index', { path, source }, signal, resolved.inprocess)
+    index: async (path, source, signal, sessionId) => {
+      if (engine !== undefined && sessionId !== undefined) await engine.indexFor(sessionId, { path, source })
+      else await callContextTool(tools, resolver, 'ctx_index', { path, source }, signal, resolved.inprocess)
     },
   }))
   disposers.push(installPrecompactArchive(ctx, { enabled: resolved.precompact }, {
-    index: async (path, source, signal) => {
-      await callContextTool(tools, resolver, 'ctx_index', { path, source }, signal, resolved.inprocess)
+    index: async (path, source, signal, sessionId) => {
+      if (engine !== undefined && sessionId !== undefined) await engine.indexFor(sessionId, { path, source })
+      else await callContextTool(tools, resolver, 'ctx_index', { path, source }, signal, resolved.inprocess)
     },
   }))
   const skillDisposer = registerBundledSkills(ctx, resolved.disabledTools)
@@ -239,10 +242,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const systemPrompt = ctx.get('systemPrompt', false) as SystemPrompt | undefined
   if (systemPrompt !== undefined) {
     disposers.push(systemPrompt.section({
-    name: 'dsh-context-mode:routing',
-    order: resolveRoutingSectionOrder(systemPrompt),
-    text: ({ scope }) => (resolved.inprocess || hasCtxTool(tools, scope)) ? ROUTING_TEXT : FALLBACK_ROUTING_TEXT,
-  }))
+      name: 'dsh-context-mode:routing',
+      order: resolveRoutingSectionOrder(systemPrompt),
+      text: ({ scope }) => (resolved.inprocess || hasCtxTool(tools, scope)) ? ROUTING_TEXT : FALLBACK_ROUTING_TEXT,
+    }))
   }
   ctx.logger.info(`dsh-context-mode: governance installed (${disposers.length} disposers)`)
 }

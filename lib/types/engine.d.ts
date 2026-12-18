@@ -22,6 +22,8 @@ export interface EngineConfig {
  */
 export declare function createEngine(ctx: Context, config: EngineConfig): Promise<{
     definitions: ToolDefinition[];
+    /** Index a file into an existing Session's engine instance (governance path). */
+    indexFor(sessionId: string, args: Record<string, unknown>): Promise<void>;
     dispose(): void;
 }>;
 //# sourceMappingURL=engine.d.ts.map

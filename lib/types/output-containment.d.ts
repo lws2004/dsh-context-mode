@@ -21,7 +21,7 @@ export interface OutputContainmentOptions {
     /** Tool names whose results are never rewritten. */
     readonly keepTools?: readonly string[];
     /** Optional indexer; when present the spill is indexed for ctx_search. */
-    readonly index?: (path: string, source: string, signal: AbortSignal) => Promise<void>;
+    readonly index?: (path: string, source: string, signal: AbortSignal, sessionId?: string) => Promise<void>;
 }
 interface SpillRecord {
     readonly path: string;

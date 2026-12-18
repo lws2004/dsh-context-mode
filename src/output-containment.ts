@@ -41,7 +41,7 @@ export interface OutputContainmentOptions {
   /** Tool names whose results are never rewritten. */
   readonly keepTools?: readonly string[]
   /** Optional indexer; when present the spill is indexed for ctx_search. */
-  readonly index?: (path: string, source: string, signal: AbortSignal) => Promise<void>
+  readonly index?: (path: string, source: string, signal: AbortSignal, sessionId?: string) => Promise<void>
 }
 
 interface SpillRecord {
@@ -86,7 +86,8 @@ export function installOutputContainment(
     const source = `output/${sanitize(exec.name)}/${Date.now().toString(36)}`
     if (options.index !== undefined) {
       try {
-        await options.index(record.path, source, new AbortController().signal)
+        const sessionId = (exec.agent as { session?: { id?: string } } | undefined)?.session?.id
+        await options.index(record.path, source, new AbortController().signal, sessionId)
       } catch {
         // Keep the head/tail fallback below; indexing is best-effort.
       }
