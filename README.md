@@ -91,9 +91,13 @@ description, and the plugin injects a routing section plus a bundled
 The adapter targets DSH only. Cross-platform code you may see inside the
 `context-mode` dependency belongs to that package's prebuilt MCP server, which
 this adapter does not modify; it ships no Claude Code, Codex, or other host
-integration of its own. `CONTEXT_MODE_PLATFORM=pi` is set solely because upstream
-only accepts its own platform ids, and `pi` is its neutral MCP-only id — every
-store stays DSH-owned: `CONTEXT_MODE_DATA_DIR` isolates DSH data and the
-`dsh` adapter pins project hashing to the configured workspace.
+integration of its own. The ctx_* tools come from the agent's own MCP hub
+(magpie), which starts that server with `--agent codex` and injects its
+environment. Two runtime-verified gotchas: the hub sets `CONTEXT_MODE_DIR`
+but upstream only reads `CONTEXT_MODE_DATA_DIR`, so stores fall back to the
+upstream default `~/.context-mode`; and the sandbox cwd is the server's start
+directory (HOME), so project hashing follows HOME, not the configured workspace.
+Isolation relies on per-agent `CONTEXT_MODE_DIR` injection plus SQLite WAL and
+per-project `owners/*.pid` single-writer locks — not on the directory names.
 
 ## Compaction archiving
