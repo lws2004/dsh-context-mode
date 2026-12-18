@@ -498,7 +498,7 @@ ctx_upgrade      ctx_purge          ctx_resume
 dsh-context-mode/                    工具层
 ├── src/
 │   ├── index.ts              插件入口、9 个 vendored 工具、路由注入
-│   ├── mcp-client.ts         MCP 桥接
+│   ├── mcp-client.ts         (已移除 — agent MCP 提供工具)
 │   ├── precompact.ts         压缩前归档 → 三层
 │   ├── routing.ts            路由规则
 │   ├── output-containment.ts 大输出拦截
@@ -507,7 +507,7 @@ dsh-context-mode/                    工具层
 │   ├── smoke.mjs
 │   └── cleanup-injected.mjs
 ├── skills/context-mode/      模型可加载的规则集
-└── vendor/context-mode/      上游引擎（自包含，无外部依赖）
+└── vendor/context-mode/     (已移除 — 无内置引擎)
 
 dsh-context-mode-compaction/         策略层
 ├── src/

@@ -29,7 +29,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { segmentCjk } from './cjk.js'
 
 /** Layer names appended to the session-scoped source label. */
@@ -403,6 +402,3 @@ function clip(value: string, max: number): string {
   const normalized = value.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
   return normalized.length <= max ? normalized : `${normalized.slice(0, max - 1)}…`
 }
-
-/** Re-exported for assertions: the content block shape this module reads. */
-export type ArchivedBlock = ContentBlock

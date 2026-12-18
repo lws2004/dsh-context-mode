@@ -13,7 +13,6 @@ import { __spillRecordsForTests, installOutputContainment } from '../lib/types/o
 import { classify, installPrecompactArchive, isInjectedContext, statesAConcreteValue } from '../lib/types/precompact.js'
 import { heredocBody, isFloodingSegment, isSafeCurlWget, scriptRisk, stripQuotedContent } from '../lib/types/routing.js'
 
-const storageDir = mkdtempSync(join(tmpdir(), 'dsh-context-mode-smoke-'))
 const ctx = new Context()
 ctx.logger = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined }
 
@@ -44,7 +43,7 @@ try {
   assert.equal(warned.filter(w => w.includes('not provided')).length, 1, 'missing tool warns once (deduped)')
   resolver.dispose()
   const keepTool = ctx.tools.register(fakeTool)
-  const bridgeFiber = ctx.plugin(plugin, { disabledTools: ['ctx_doctor', 'ctx_insight', 'ctx_purge', 'ctx_resume', 'ctx_stats', 'ctx_upgrade'] })
+  const bridgeFiber = ctx.plugin(plugin, {})
 
   await bridgeFiber.await()
   const routing = await ctx.get('systemPrompt').assemble({})
@@ -100,5 +99,4 @@ try {
   keepTool()
   console.log('dsh-context-mode smoke passed')
 } finally {
-  rmSync(storageDir, { recursive: true, force: true })
 }

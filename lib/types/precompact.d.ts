@@ -24,7 +24,6 @@
  * throws, never blocks, and can be disabled by configuration.
  */
 import type { Context } from '@deepseek-ai/cordis';
-import type { ContentBlock } from '@deepseek-ai/dsh-llm';
 /** Layer names appended to the session-scoped source label. */
 export declare const LAYERS: {
     readonly constraint: "constraint";
@@ -118,7 +117,5 @@ export declare function isInjectedContext(text: string, markers?: readonly strin
 export declare function statesAConcreteValue(text: string): boolean;
 /** Extract the plain text of one event, ignoring reasoning and non-text blocks. */
 export declare function textOf(event: SessionEventLike): string;
-/** Re-exported for assertions: the content block shape this module reads. */
-export type ArchivedBlock = ContentBlock;
 export {};
 //# sourceMappingURL=precompact.d.ts.map

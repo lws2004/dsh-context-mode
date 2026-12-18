@@ -26,8 +26,6 @@
  * document that shares more characters first, which is the ranking a
  * character-based index can honestly provide. See {@link buildCjkQuery}.
  */
-/** Return whether a string contains any character that needs segmentation. */
-export declare function hasCjk(value: string): boolean;
 /**
  * Segment every CJK run into space-separated single characters.
  *

@@ -33,7 +33,7 @@ const CJK_PATTERN = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00
 const CJK_RUN_PATTERN = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]+/g
 
 /** Return whether a string contains any character that needs segmentation. */
-export function hasCjk(value: string): boolean {
+function hasCjk(value: string): boolean {
   return CJK_PATTERN.test(value)
 }
 
@@ -70,6 +70,5 @@ export function segmentCjk(value: string): string {
 export function buildCjkQuery(query: string): string {
   return segmentCjk(query).replace(/\s+/g, ' ').trim()
 }
-
 
 

@@ -35,7 +35,7 @@ export interface Config {
 }
 /** bundled skills that are diagnostics/maintenance only. */
 const DEFAULT_DISABLED_SKILLS = [
-  'ctx-doctor', 'ctx-insight', 'ctx-purge', 'ctx-resume', 'ctx-stats', 'ctx-upgrade',
+  'ctx_doctor', 'ctx_insight', 'ctx_purge', 'ctx_resume', 'ctx_stats', 'ctx_upgrade',
 ] as const
 
 export const Config: Schemastery<Config> = z.object({
