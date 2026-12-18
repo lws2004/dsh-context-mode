@@ -10,16 +10,26 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 
 /** Engine host configuration. */
 export interface EngineConfig {
-  /** Absolute path to context-mode/pi/index.js; empty uses the default Pi install. */
+  /** Absolute path to context-mode/pi/index.js; empty resolves this package's own dependency. */
   enginePath?: string
   /** Data root override (maps to CONTEXT_MODE_DATA_DIR on the engine process). */
   dataDir?: string
 }
 
-const DEFAULT_ENGINE = '/Users/lanws/.pi/agent/npm/node_modules/context-mode/pi/index.js'
+// Resolve the engine from this plugin's own declared dependency, not Pi's install path.
+// The package's `exports` hides `./pi/index.js`, so locate the package root via its
+// exported entry (opencode/plugin.js) and append the published file path.
+function defaultEnginePath(): string {
+  const require = createRequire(import.meta.url)
+  const entry = require.resolve('context-mode')
+  const pkgRoot = dirname(dirname(entry))
+  return join(pkgRoot, 'pi', 'index.js')
+}
 
 interface EngineTool {
   name: string
@@ -73,7 +83,7 @@ export async function createEngine(ctx: Context, config: EngineConfig): Promise<
   indexFor(sessionId: string, args: Record<string, unknown>): Promise<void>
   dispose(): void
 }> {
-  const enginePath = config.enginePath || DEFAULT_ENGINE
+  const enginePath = config.enginePath || defaultEnginePath()
   if (config.dataDir) process.env.CONTEXT_MODE_DATA_DIR = config.dataDir
   // DSH provides this cordis service; declared locally to avoid a hard type dep.
   const wd = (ctx as unknown as { workingDirectory: { get(session: { id?: unknown }): string } }).workingDirectory

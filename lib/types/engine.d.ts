@@ -11,7 +11,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 /** Engine host configuration. */
 export interface EngineConfig {
-    /** Absolute path to context-mode/pi/index.js; empty uses the default Pi install. */
+    /** Absolute path to context-mode/pi/index.js; empty resolves this package's own dependency. */
     enginePath?: string;
     /** Data root override (maps to CONTEXT_MODE_DATA_DIR on the engine process). */
     dataDir?: string;
