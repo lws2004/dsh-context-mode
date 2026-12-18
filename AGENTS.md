@@ -12,10 +12,9 @@ discover. Read it before changing anything here.
 
 ## 0. Ground rules
 
-- **Never modify DSH core.** Everything lives in this plugin or its sibling
-  `dsh-context-mode-compaction`. Use the plugin API; that is not the same as
+  Everything lives in this plugin; use the plugin API, never patch DSH core.
   patching official code.
-- **Do not commit, tag, or publish without an explicit user request.**
+- **Commit locally after changes** (local commit is reversible; push goes through the gate).
 - Keep the ESM contract: `"type": "module"`, `.js` import suffixes,
   `name`/`Config`/`apply` exports, no default export.
 - `lib/types/` is the build output and **is committed**. Rebuild before release
@@ -331,5 +330,8 @@ The context-mode tools themselves come from the agent's own MCP hub
 (magpie); this package only installs DSH-side governance and discovers the
 runtime tool names by raw-name suffix, caching the mapping across calls.
 
-Sibling package `dsh-context-mode-compaction` holds the compaction strategy and
-has zero hard dependency on this one. Either can be replaced independently.
+The `ctx_*` tools come from the agent's own MCP hub (magpie); this plugin
+installs DSH-side governance only. The upstream companion
+`dsh-context-mode-compaction` (a CompactionEngine that points checkpoints at
+the archive instead of a lossy summary) is not installed here; this machine
+runs `dsh-compact-governor` (decision) + `dsh-compaction-basic` (engine).
