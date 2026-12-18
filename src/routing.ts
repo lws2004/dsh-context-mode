@@ -1,5 +1,6 @@
 import type { ToolExecution, ToolRuntime } from '@deepseek-ai/dsh-tools'
 import { spawnSync } from 'node:child_process'
+import { resolve } from 'node:path'
 
 const BLOCKED_HTTP_PATTERNS: readonly RegExp[] = [
   /\bfetch\s*\(/,
@@ -596,6 +597,19 @@ function splitCommandSegments(command: string): CommandSegment[] {
   return segments
 }
 
+/** Resolve the working directory after leading `cd` segments in a command. */
+function leadingCdCwd(command: string, baseCwd: string = process.cwd()): string {
+  let cwd = baseCwd
+  for (const segment of splitCommandSegments(command)) {
+    const tokens = shellTokens(segment.raw)
+    if (tokens === null || tokens[0] !== 'cd') break
+    const target = tokens[1]
+    if (target === undefined || target === '-' || !isCleanPathOperand(target)) break
+    cwd = resolve(cwd, target)
+  }
+  return cwd
+}
+
 function isCleanPathOperand(token: string): boolean {
   return token.length > 0 && !/[*?\[\]{}~$`"'\\!&|;()<>]/.test(token)
 }
@@ -667,7 +681,7 @@ export function installBashRoutingGuard(
     const command = (args as Record<string, unknown>).command
     if (typeof command !== 'string' || command.length === 0) return undefined
     // Evaluate heredoc bodies before quote stripping removes their contents.
-    const cwd = process.cwd()
+    const cwd = leadingCdCwd(command)
     const heredoc = heredocScript(command)
     const riskyHeredoc = heredoc !== undefined && scriptRisk(heredoc.body, cwd, heredoc.language) !== undefined
     const stripped = stripQuotedContent(command)
@@ -723,7 +737,7 @@ export function isFloodingSegment(
   if (value.length === 0) return false
   const masked = maskQuotes(value)
   const heredoc = heredocScript(value)
-  if (heredoc !== undefined) return scriptRisk(heredoc.body, process.cwd(), heredoc.language) !== undefined
+  if (heredoc !== undefined) return scriptRisk(heredoc.body, leadingCdCwd(value), heredoc.language) !== undefined
   if (FOLLOW_PATTERNS.some(pattern => pattern.test(masked))) return true
   if (NARROWING_PATTERNS.some(pattern => pattern.test(masked))) return false
   if (/^(bat|head|tail|sed|awk|cut|jq|yq)\b/.test(masked) && hasPathOperand(value, /^(bat|head|tail|sed|awk|cut|jq|yq)$/)) return false

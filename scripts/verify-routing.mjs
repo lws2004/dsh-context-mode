@@ -5,7 +5,7 @@
  * 不依赖 DSH 运行时。
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { installBashRoutingGuard, isFloodingSegment, isSafeCurlWget } from '../lib/types/routing.js'
@@ -65,6 +65,21 @@ for (const [cmd, expect] of curlCases) {
 const routeDir = mkdtempSync(join(tmpdir(), 'dsh-route-'))
 const smallFile = join(routeDir, 'small.txt')
 writeFileSync(smallFile, 'hello\n')
+writeFileSync(join(routeDir, 'rel.txt'), 'hello\n')
+const subDir = join(routeDir, 'sub')
+mkdirSync(subDir)
+writeFileSync(join(subDir, 'rel.txt'), 'hello\n')
+const relativeReadScript = name => [
+  "python3 - <<'PY'",
+  `p = ${JSON.stringify(name)}`,
+  's = open(p).read()',
+  'print(s[:5])',
+  'PY',
+].join('\n')
+const cdSmall = `cd ${JSON.stringify(routeDir)} && ${relativeReadScript('rel.txt')}`
+const cdMissing = `cd ${JSON.stringify(routeDir)} && ${relativeReadScript('missing.txt')}`
+const cdChainedSmall = `cd ${JSON.stringify(routeDir)} && cd sub && ${relativeReadScript('rel.txt')}`
+const cdChainedMissing = `cd ${JSON.stringify(routeDir)} && cd sub && ${relativeReadScript('missing.txt')}`
 const patchScript = [
   "python3 - <<'PY'",
   `p = ${JSON.stringify(smallFile)}`,
@@ -81,6 +96,10 @@ const scriptCases = [
   [patchScript, false],
   [leakScript, true],
   [loopScript, true],
+  [cdSmall, false],
+  [cdMissing, true],
+  [cdChainedSmall, false],
+  [cdChainedMissing, true],
   ["python3 -c 'print(open(" + JSON.stringify(smallFile) + ").read()[:200])'", false],
   ["python3 -c 'print(open(" + JSON.stringify(smallFile) + ").read())'", true],
 ]
@@ -103,6 +122,10 @@ const guardCases = [
   [patchScript, false],
   [leakScript, true],
   [loopScript, true],
+  [cdSmall, false],
+  [cdMissing, true],
+  [cdChainedSmall, false],
+  [cdChainedMissing, true],
   ["python3 -c 'print(open(" + JSON.stringify(smallFile) + ").read()[:200])'", false],
   ["python3 -c 'print(open(" + JSON.stringify(smallFile) + ").read())'", true],
 ]
