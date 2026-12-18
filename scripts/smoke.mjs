@@ -25,21 +25,13 @@ ctx.logger = {
 
 const fibers = []
 try {
-  const projectionFiber = ctx.plugin(SessionProjectionRegistry)
-  fibers.push(projectionFiber)
-  await projectionFiber.await()
-
-  const systemFiber = ctx.plugin(SystemPrompt)
-  fibers.push(systemFiber)
-  await systemFiber.await()
-
-  const skillsFiber = ctx.plugin(Skills)
-  fibers.push(skillsFiber)
-  await skillsFiber.await()
-
-  const toolsFiber = ctx.plugin(Tools)
-  fibers.push(toolsFiber)
-  await toolsFiber.await()
+  // cordis registers a Service on the ctx passed to its constructor;
+  // ctx.plugin() mounts it on a child fiber that sibling plugins cannot see.
+  // Config() normalises schemastery defaults; a raw {} leaves .get() missing.
+  new SessionProjectionRegistry(ctx, {})
+  new SystemPrompt(ctx, SystemPrompt.Config({}))
+  new Skills(ctx, Skills.Config({}))
+  new Tools(ctx, Tools.Config({}))
   ctx.tools.setRoot(new NativeToolRegistry())
 
   const bridgeFiber = ctx.plugin(plugin, {
@@ -95,7 +87,7 @@ try {
   ptcCtx.provide('ptcRuntime', {})
   assert.notEqual(ptcCtx.get('ptcRuntime', false), undefined, 'PTC runtime service is detectable')
   const schedulingSignal = new AbortController().signal
-  const pipeline = new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) })
+  const pipeline = new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.get('tools').get(name, scope) })
   assert.equal(pipeline.executionMode({
     callId: 'dsh-context-mode-parallel-smoke',
     name: 'ctx_execute',
@@ -413,7 +405,7 @@ try {
       if (name !== 'ctx_index') return {}
       inFlight += 1
       maxInFlight = Math.max(maxInFlight, inFlight)
-      indexCalls.push(args.content)
+      indexCalls.push(args.content ?? readFileSync(args.path, 'utf8'))
       await new Promise(resolve => setTimeout(resolve, 2))
       inFlight -= 1
       return {}
