@@ -317,17 +317,19 @@ rm -rf lib && npm run build
 
 ```
 src/
-  index.ts               plugin entry, 11 tools, routing injection
-  mcp-client.ts          MCP bridge
-  precompact.ts          pre-compaction archiving → three layers
+  index.ts               plugin entry: tool discovery (cached) + governance wiring
+  precompact.ts          pre-compaction archiving -> three layers
   routing.ts             routing rules
   output-containment.ts  large-output interception
-  cjk.ts                 CJK segmentation
-scripts/                 verify + smoke, run by `npm run verify`
+  cjk.ts                 CJK segmentation for index/search wrappers
+scripts/                 smoke + routing verification
 skills/context-mode/     the rule set a model can load explicitly
-vendor/context-mode/     vendored engine (self-contained, no external deps)
 docs/                    design and measured results
 ```
+
+The context-mode tools themselves come from the agent's own MCP hub
+(magpie); this package only installs DSH-side governance and discovers the
+runtime tool names by raw-name suffix, caching the mapping across calls.
 
 Sibling package `dsh-context-mode-compaction` holds the compaction strategy and
 has zero hard dependency on this one. Either can be replaced independently.

@@ -38,23 +38,19 @@
     "skills/ctx-search/SKILL.md",
     "skills/ctx-stats/SKILL.md",
     "skills/ctx-upgrade/SKILL.md",
-    "vendor/context-mode/LICENSE",
-    "vendor/context-mode/src",
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
-    "LICENSING.md",
-    "vendor/context-mode/server.mjs"
+    "LICENSING.md"
   ],
   "engines": {
     "node": "^22.19 || >=24"
   },
   "scripts": {
-    "build": "node scripts/patch-vendor-dsh-adapter.mjs && tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json",
     "smoke": "node scripts/smoke.mjs",
-    "verify:vendor": "node scripts/verify-vendor-adapter.mjs",
     "verify:routing": "node scripts/verify-routing.mjs",
-    "verify": "pnpm build && pnpm verify:vendor && pnpm smoke",
+    "verify": "pnpm build && pnpm verify:routing && pnpm smoke",
     "clean": "node -e \"require('node:fs').rmSync('lib', { recursive: true, force: true })\""
   },
   "dsh": {

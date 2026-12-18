@@ -32,24 +32,21 @@ skills stay off with their tools.
 > but no checkpoint points at it; without this one, checkpoints point at an
 > archive nothing fills.
 
-The engine is vendored: `vendor/context-mode/` carries the source and this
-package vendors the upstream prebuilt server. There is **no `context-mode`
-npm dependency** at runtime, and the eighteen upstream platform adapters
-(Claude Code, Codex, Gemini CLI, …) are vendored but unused — DSH is the only
-supported host.
+The context-mode tools (`ctx_execute`, `ctx_batch`, `ctx_index`, `ctx_search`)
+are provided by the agent's own MCP hub (magpie). This package installs the
+DSH-side governance only: Bash flood routing, oversized-output containment,
+pre-compaction archiving, bundled skills, and routing guidance. It discovers
+the runtime tool names by raw-name suffix and caches the mapping until the
+tools registry changes — no vendored engine and no private MCP bridge.
 
-Two DSH-specific changes sit on top of the vendored engine:
+DSH-specific behavior layered on top:
 
-- **CJK search.** Upstream indexes with `porter unicode61` and `trigram`, so
-  Chinese queries largely fail (a run of Han characters becomes one token, and
-  the trigram table cannot match two-character words). The adapter segments CJK
-  text on both sides of the index, which took a five-query Chinese benchmark
-  from 2/5 to 5/5.
-- **Output containment.** Results above 40 KB are truncated to head + tail, the
-  full text is spilled to disk, and the model is told how to read it back.
+- **CJK search.** Index/search wrappers segment CJK runs on both sides so
+  Chinese queries match under FTS5.
+- **Output containment.** Results above 40 KB are truncated to head + tail,
+  the full text is spilled to disk, and the model is told how to read it back.
 
-See [`LICENSING.md`](./LICENSING.md): the adapter is MIT, the vendored engine is
-Elastic License 2.0.
+The adapter is MIT licensed.
 
 ## Install
 
@@ -73,26 +70,22 @@ profile row as well:
 dsh plugin --profile dsh-tui remove dsh-context-mode
 ```
 
-The npm package ships a prebuilt `vendor/context-mode/server.mjs`, so no
-build step runs at install time. The bundled skills are registered with DSH's
-skill registry when the profile provides the `skills` service and their tools
-are enabled; with defaults, `/context-mode`, `/ctx-index`, and `/ctx-search`
-should appear in `/skills` after a restart.
+The bundled skills are registered with DSH's skill registry when the profile
+provides the `skills` service; `/context-mode`, `/ctx-index`, `/ctx-search`
+should appear in `/skills` after a restart. No build step runs at install time.
 
 ## Configuration
 
-The default patch starts the bridge with:
+The tools come from the agent MCP hub (magpie); this package installs only
+DSH-side governance. The row-level defaults are `enabled: true`, `precompact:
+true`, empty `contextQueries`/`keepTools`, and `disabledTools` hiding the
+maintenance skills (`ctx_doctor`, `ctx_insight`, `ctx_purge`, `ctx_resume`,
+`ctx_stats`, `ctx_upgrade`).
 
-- `enabled: true`
-- the vendored `context-mode/server.mjs` (upstream 2.2.12)
-- the current working directory as the project directory
-- `~/.dsh/context-mode` as the isolated database root
-- `agentId: dsh` via a local vendored adapter patch; project scope comes from `projectDir` / spawn cwd
-- a 60-second initialize and tool-catalog timeout
-- `disabledTools: [ctx_doctor, ctx_insight, ctx_purge, ctx_resume, ctx_stats, ctx_upgrade]`
-
-Maintenance tools are disabled by default. `ctx_upgrade` is intentionally disabled for the vendored DSH adapter: upstream assumes a host package manager, which DSH does not provide here.
-
+Tool names are discovered at runtime by raw-name suffix (`ctx_execute`,
+`ctx_batch`, `ctx_index`, `ctx_search`) and cached until the tools registry
+changes — no server path, storage root, agent id, or handshake timeout here.
+The mapping tolerates any MCP prefix (`mcp__<server>__<raw>`) or bare names.
 
 Override the row's `config` in a profile patch when needed:
 
@@ -101,31 +94,11 @@ Override the row's `config` in a profile patch when needed:
   name: dsh-context-mode
   inject: [tools, systemPrompt]
   config:
-    projectDir: /absolute/path/to/worktree
-    storageDir: /absolute/path/to/context-mode-data
-    agentId: dsh        # local vendored adapter; no external agent dependency
-    handshakeTimeoutMs: 120000
-    disabledTools: []          # opt every vendored tool back in (nine total)
+    disabledTools: []   # opt every maintenance skill back in
 ```
 
-### Why some tools are off by default
-
-Every registered tool ships its full schema on every request, so a tool nobody
-calls is a permanent token tax. The daily set follows the routing rule:
-`ctx_execute`, `ctx_batch`, `ctx_index`, and `ctx_search`. The remaining
-tools stay in the vendored engine and can be opted back in explicitly. Their
-skills are suppressed with them, since a skill that teaches a model to call an
-unregistered tool helps nobody.
-
-Measured catalog size: all nine vendored tools are 17,085 description characters plus
-10,018 schema characters; the four-tool daily set reduces schema tax to 5,507
-characters. Routing hints live once in the system prompt, not once per tool.
-
-The tools behind `disabledTools` stay in the vendored engine; only their DSH
-registration is skipped. Set `disabledTools: []` to restore all nine vendored tools.
-
-`serverPath` is available for local development and pinned deployments. It may
-be an absolute path or a path relative to the profile process directory.
+Maintenance skills are suppressed by default: each bundled skill ships its
+full description, so one nobody calls is a permanent token tax.
 
 ## Runtime behavior
 
@@ -198,38 +171,3 @@ Closing that gap is a **separate product**, not part of this package:
 
 ```sh
 npm install dsh-context-mode-compaction
-npx dsh-context-mode-compaction
-```
-
-`dsh-context-mode-compaction` supplies the compaction engine that writes the
-transcript and the index; this package supplies the archiver that stores what
-those pointers name, and the `ctx_search` tool that reads it back. The two are
-independent — install both for the full path.
-
-See [dsh-context-mode-compaction](https://www.npmjs.com/package/dsh-context-mode-compaction)
-for the checkpoint format, the tuning constants, and the preset wiring.
-
-## Deferred tools
-
-Native DSH packages installed on this machine do not expose a deferred-tool or
-`tool_search` registration API. The only local option found is the third-party
-`@yilinxiao/dsh-mcp-lazy` bridge, whose public evidence is token-savings only;
-it lacks task-quality data and would add a second routing layer. This fork keeps
-the small fixed four-tool set instead. Details:
-[`docs/DEFERRED-TOOL-INVESTIGATION.md`](./docs/DEFERRED-TOOL-INVESTIGATION.md).
-
-## Development
-
-```sh
-pnpm install
-pnpm build
-```
-
-The plugin needs Node `^22.19 || >=24`. The upstream package installs
-`better-sqlite3`; a native build may be required on platforms without a
-prebuilt binary.
-
-## License
-
-MIT for this adapter. The runtime dependency keeps its own license and terms;
-see the upstream `context-mode` package.

@@ -30,7 +30,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import type { McpStdioClient } from './mcp-client.js'
 import { segmentCjk } from './cjk.js'
 
 /** Layer names appended to the session-scoped source label. */
@@ -50,6 +49,14 @@ export interface PrecompactOptions {
   readonly maxCharsPerLayer?: number
   /** Extra leading markers that identify harness-injected context, not user text. */
   readonly injectedMarkers?: readonly string[]
+}
+
+/** Index a saved transcript slice into the knowledge base. */
+export type IndexFn = (path: string, source: string, signal: AbortSignal) => Promise<void>
+
+/** Runtime dependencies supplied by the plugin, decoupled from any MCP transport. */
+export interface PrecompactDeps {
+  readonly index: IndexFn
 }
 
 interface SessionEventLike {
@@ -98,14 +105,14 @@ const MAX_BUFFERED_EVENTS = 2_000
  * from our own buffer cannot race that prune.
  *
  * @param ctx - plugin context carrying the session event bus.
- * @param getClient - resolves the live MCP client, or undefined when the bridge is down.
+ * @param deps - index callback backed by the agent MCP tools.
  * @param options - enablement and size guard.
  * @returns the exact disposer that removes the listener.
  */
 export function installPrecompactArchive(
   ctx: Context,
-  getClient: () => McpStdioClient | undefined,
-  options: PrecompactOptions = {},
+  options: PrecompactOptions,
+  deps: PrecompactDeps,
 ): () => void {
   if (options.enabled === false) return () => {}
   const maxCharsPerLayer = options.maxCharsPerLayer ?? DEFAULT_MAX_CHARS_PER_LAYER
@@ -122,7 +129,7 @@ export function installPrecompactArchive(
   const enqueue = (session: SessionLike, buffered: readonly SessionEventLike[]): void => {
     tail = tail.then(async () => {
       try {
-        await archive(session, buffered, getClient, maxCharsPerLayer, archived, injectedMarkers)
+        await archive(session, buffered, deps.index, maxCharsPerLayer, archived, injectedMarkers)
       } catch {
         // Archiving is a best-effort passenger on the compaction path; a
         // failure here must never surface in the compaction that triggered it.
@@ -175,13 +182,13 @@ export function installPrecompactArchive(
 async function archive(
   session: SessionLike,
   buffered: readonly SessionEventLike[],
-  getClient: () => McpStdioClient | undefined,
+  index: IndexFn,
   maxCharsPerLayer: number,
   archived: Set<string>,
   injectedMarkers: readonly string[],
 ): Promise<void> {
-  const client = getClient()
-  if (client === undefined) return
+  // index callback injected by the caller
+  // best-effort: a missing bridge simply skips indexing
 
   const key = sessionId(session)
   // Fall back to the live transcript when nothing was buffered — a plugin
@@ -210,11 +217,7 @@ async function archive(
       // Index by path: the payload stays on disk instead of riding in MCP JSON.
       // Segment before writing so FTS5 still sees one token per CJK character.
       writeFileSync(file, segmentCjk(text), 'utf8')
-      await client.callTool(
-        'ctx_index',
-        { path: file, source: `session/${key}/${layer}${part > 1 ? `/part-${part}` : ''}` },
-        new AbortController().signal,
-      )
+      await index(file, `session/${key}/${layer}${part > 1 ? `/part-${part}` : ''}`, new AbortController().signal)
     } catch {
       // Best-effort: a failed index must not break the compaction path.
     } finally {

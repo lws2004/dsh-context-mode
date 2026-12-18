@@ -1,6 +1,6 @@
 # dsh-context-mode bundle patch.
 # The row-level inject guarantees the two optional DSH services are mounted
-# before the adapter discovers and registers context-mode tools.
+# before the adapter discovers the agent-MCP context-mode tools.
 - insert:
     - id: dsh-context-mode
       name: 'dsh-context-mode'

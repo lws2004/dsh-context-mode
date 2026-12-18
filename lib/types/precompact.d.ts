@@ -25,7 +25,6 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import type { ContentBlock } from '@deepseek-ai/dsh-llm';
-import type { McpStdioClient } from './mcp-client.js';
 /** Layer names appended to the session-scoped source label. */
 export declare const LAYERS: {
     readonly constraint: "constraint";
@@ -41,6 +40,12 @@ export interface PrecompactOptions {
     readonly maxCharsPerLayer?: number;
     /** Extra leading markers that identify harness-injected context, not user text. */
     readonly injectedMarkers?: readonly string[];
+}
+/** Index a saved transcript slice into the knowledge base. */
+export type IndexFn = (path: string, source: string, signal: AbortSignal) => Promise<void>;
+/** Runtime dependencies supplied by the plugin, decoupled from any MCP transport. */
+export interface PrecompactDeps {
+    readonly index: IndexFn;
 }
 interface SessionEventLike {
     readonly type: string;
@@ -62,11 +67,11 @@ interface ArchivedLine {
  * from our own buffer cannot race that prune.
  *
  * @param ctx - plugin context carrying the session event bus.
- * @param getClient - resolves the live MCP client, or undefined when the bridge is down.
+ * @param deps - index callback backed by the agent MCP tools.
  * @param options - enablement and size guard.
  * @returns the exact disposer that removes the listener.
  */
-export declare function installPrecompactArchive(ctx: Context, getClient: () => McpStdioClient | undefined, options?: PrecompactOptions): () => void;
+export declare function installPrecompactArchive(ctx: Context, options: PrecompactOptions, deps: PrecompactDeps): () => void;
 /**
  * Assign every transcript event to a layer.
  *
