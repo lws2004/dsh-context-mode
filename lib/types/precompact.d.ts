@@ -39,8 +39,8 @@ export interface PrecompactOptions {
     readonly enabled?: boolean;
     /** Maximum characters archived per layer, guarding against a huge transcript. */
     readonly maxCharsPerLayer?: number;
-    /** Maximum queued flushes before the oldest session is archived synchronously. */
-    readonly maxQueuedFlushes?: number;
+    /** Extra leading markers that identify harness-injected context, not user text. */
+    readonly injectedMarkers?: readonly string[];
 }
 interface SessionEventLike {
     readonly type: string;
@@ -76,7 +76,7 @@ export declare function installPrecompactArchive(ctx: Context, getClient: () => 
  * concrete value, which is promoted to `finding` so conclusions the assistant
  * reached are searchable beside the evidence.
  */
-export declare function classify(events: readonly SessionEventLike[]): ArchivedLine[];
+export declare function classify(events: readonly SessionEventLike[], injectedMarkers?: readonly string[]): ArchivedLine[];
 /**
  * Whether a message body is harness-injected context rather than transcript.
  *
@@ -99,7 +99,9 @@ export declare function classify(events: readonly SessionEventLike[]): ArchivedL
  * A body qualifies only when an injected marker *starts* the message, so a
  * user who quotes one of these tags mid-sentence is still archived.
  */
-export declare function isInjectedContext(text: string): boolean;
+export declare const DEFAULT_INJECTED_MARKERS: readonly ["<current_runtime_context", "<active_memory", "<system-reminder", "<resume_snapshot", "<openviking-context", "[SCHEDULE REMINDER BATCH]", "Current runtime context", "The available skill catalog changed", "Time sampled while preparing turn"];
+/** Backward-compatible single-shot check used by callers and smoke tests. */
+export declare function isInjectedContext(text: string, markers?: readonly string[]): boolean;
 /**
  * Whether assistant prose states a value worth retrieving on its own.
  *
@@ -111,8 +113,6 @@ export declare function isInjectedContext(text: string): boolean;
 export declare function statesAConcreteValue(text: string): boolean;
 /** Extract the plain text of one event, ignoring reasoning and non-text blocks. */
 export declare function textOf(event: SessionEventLike): string;
-/** Render one layer body with a retrieval hint the model can act on. */
-export declare function render(text: string): string;
 /** Re-exported for assertions: the content block shape this module reads. */
 export type ArchivedBlock = ContentBlock;
 export {};

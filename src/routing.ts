@@ -133,7 +133,20 @@ export type ObservedRouteReason =
   | 'inline-script-risk'
   | 'flood-command'
 
-export function installBashRoutingGuard(tools: ToolRuntime, onBlocked?: (reason: ObservedRouteReason) => void): () => void {
+export interface RoutingPatternOverrides {
+  /** Extra command prefixes that stay on Bash because their output is small. */
+  readonly safeCommands?: readonly RegExp[]
+  /** Extra command prefixes whose output may flood the conversation. */
+  readonly floodCommands?: readonly RegExp[]
+}
+
+export function installBashRoutingGuard(
+  tools: ToolRuntime,
+  onBlocked?: (reason: ObservedRouteReason) => void,
+  overrides: RoutingPatternOverrides = {},
+): () => void {
+  const safeCommands = overrides.safeCommands ?? SAFE_COMMAND_PATTERNS
+  const floodCommands = overrides.floodCommands ?? FLOOD_COMMAND_PATTERNS
   return tools.guard((execution: Readonly<ToolExecution>) => {
     if (execution.name !== 'bash') return undefined
     const args = execution.arguments
@@ -159,7 +172,7 @@ export function installBashRoutingGuard(tools: ToolRuntime, onBlocked?: (reason:
       }
     }
 
-    const flood = segments.find(segment => isFloodingSegment(segment))
+    const flood = segments.find(segment => isFloodingSegment(segment, safeCommands, floodCommands))
     if (flood !== undefined) {
       const inlineRisk = INLINE_SCRIPT.exec(flood.trim()) !== null || riskyHeredoc
       if (inlineRisk) {
@@ -179,7 +192,11 @@ export function installBashRoutingGuard(tools: ToolRuntime, onBlocked?: (reason:
 }
 
 /** Return whether one shell segment is read-only with repository- or host-sized output. */
-export function isFloodingSegment(segment: string): boolean {
+export function isFloodingSegment(
+  segment: string,
+  safeCommands: readonly RegExp[] = SAFE_COMMAND_PATTERNS,
+  floodCommands: readonly RegExp[] = FLOOD_COMMAND_PATTERNS,
+): boolean {
   const value = segment.trim()
   if (value.length === 0) return false
   const heredoc = heredocBody(value)
@@ -188,13 +205,13 @@ export function isFloodingSegment(segment: string): boolean {
   if (NARROWING_PATTERNS.some(pattern => pattern.test(value))) return false
   if (SUMMARY_PATTERNS.some(pattern => pattern.test(value))) return false
   if (/^cat\s/.test(value)) return !CAT_SINGLE_FILE.test(value)
-  if (SAFE_COMMAND_PATTERNS.some(pattern => pattern.test(value))) return false
+  if (safeCommands.some(pattern => pattern.test(value))) return false
   const inline = INLINE_SCRIPT.exec(value)
   if (inline !== null) {
     const bodyStart = inline.index + inline[0].length
     if (scriptRisk(value.slice(bodyStart)) !== undefined) return true
   }
-  return FLOOD_COMMAND_PATTERNS.some(pattern => pattern.test(value))
+  return floodCommands.some(pattern => pattern.test(value))
 }
 
 /** Remove quoted arguments before evaluating shell command routing tokens. */

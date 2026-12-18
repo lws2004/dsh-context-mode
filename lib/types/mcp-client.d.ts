@@ -30,6 +30,8 @@ export declare class McpStdioClient {
     private nextId;
     private buffer;
     private closed;
+    private restarts;
+    private readonly maxRestarts;
     private readonly pending;
     /**
      * @param serverScript - absolute path to context-mode's server bundle.
@@ -37,7 +39,7 @@ export declare class McpStdioClient {
      * @param runtime - JavaScript runtime used to execute the bundle.
      * @param diagnose - optional diagnostic sink for child stderr.
      */
-    constructor(serverScript: string, env: NodeJS.ProcessEnv, runtime?: string, diagnose?: (message: string) => void, args?: readonly string[]);
+    constructor(serverScript: string, env: NodeJS.ProcessEnv, runtime?: string, diagnose?: (message: string) => void, args?: readonly string[], maxRestarts?: number);
     /** Start the child if it is not already running. */
     start(): void;
     /** Perform the MCP initialize exchange. */

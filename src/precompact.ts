@@ -25,6 +25,9 @@
  */
 
 import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { McpStdioClient } from './mcp-client.js'
@@ -45,8 +48,8 @@ export interface PrecompactOptions {
   readonly enabled?: boolean
   /** Maximum characters archived per layer, guarding against a huge transcript. */
   readonly maxCharsPerLayer?: number
-  /** Maximum queued flushes before the oldest session is archived synchronously. */
-  readonly maxQueuedFlushes?: number
+  /** Extra leading markers that identify harness-injected context, not user text. */
+  readonly injectedMarkers?: readonly string[]
 }
 
 interface SessionEventLike {
@@ -72,8 +75,8 @@ interface ArchivedLine {
 }
 
 const DEFAULT_MAX_CHARS_PER_LAYER = 120_000
-/** Maximum queued flushes per listener before resetting the chain. */
-const DEFAULT_MAX_QUEUED_FLUSHES = 8
+/** Dedup stamps are FIFO-bounded: a long-lived process must not retain every compaction forever. */
+const MAX_ARCHIVED_STAMPS = 512
 
 /** Events that carry transcript value and are therefore buffered. */
 const CARRIES_TRANSCRIPT: ReadonlySet<string> = new Set([
@@ -106,26 +109,23 @@ export function installPrecompactArchive(
 ): () => void {
   if (options.enabled === false) return () => {}
   const maxCharsPerLayer = options.maxCharsPerLayer ?? DEFAULT_MAX_CHARS_PER_LAYER
-  const maxQueuedFlushes = options.maxQueuedFlushes ?? DEFAULT_MAX_QUEUED_FLUSHES
+  const injectedMarkers = options.injectedMarkers ?? DEFAULT_INJECTED_MARKERS
 
   // Buffered transcript per session, plus the compaction points already filed.
   const buffers = new WeakMap<object, SessionEventLike[]>()
   const archived = new Set<string>()
   // One chain provides backpressure: a fresh compaction queues behind the
-  // previous write instead of piling up concurrent ctx_index calls.
+  // previous write instead of piling up concurrent ctx_index calls. Never
+  // reset the chain under load — that would let old and new writes overlap.
   let tail: Promise<void> = Promise.resolve()
-  let queued = 0
 
   const enqueue = (session: SessionLike, buffered: readonly SessionEventLike[]): void => {
-    queued += 1
     tail = tail.then(async () => {
       try {
-        await archive(session, buffered, getClient, maxCharsPerLayer, archived)
+        await archive(session, buffered, getClient, maxCharsPerLayer, archived, injectedMarkers)
       } catch {
         // Archiving is a best-effort passenger on the compaction path; a
         // failure here must never surface in the compaction that triggered it.
-      } finally {
-        queued -= 1
       }
     })
   }
@@ -155,10 +155,6 @@ export function installPrecompactArchive(
       // Clear before the async flush: a second start event for the same
       // compaction must not file the same content twice.
       buffers.set(key, [])
-      if (queued >= maxQueuedFlushes) {
-        queued = 0
-        tail = Promise.resolve()
-      }
       enqueue(session, buffered)
       return
     }
@@ -182,6 +178,7 @@ async function archive(
   getClient: () => McpStdioClient | undefined,
   maxCharsPerLayer: number,
   archived: Set<string>,
+  injectedMarkers: readonly string[],
 ): Promise<void> {
   const client = getClient()
   if (client === undefined) return
@@ -190,7 +187,7 @@ async function archive(
   // Fall back to the live transcript when nothing was buffered — a plugin
   // mounted mid-session has no history of its own but the log is still whole.
   const events = buffered.length > 0 ? buffered : session.snapshotEvents()
-  const lines = classify(events)
+  const lines = classify(events, injectedMarkers)
   if (lines.length === 0) return
 
   // Same seq does not mean same content: consecutive compactions can repeat a
@@ -199,26 +196,57 @@ async function archive(
   const stamp = `${key}:${session.seq ?? '*'}:${sha256Hex(lines.map(line => `${line.layer}\0${line.text}`).join('\n'))}`
   if (archived.has(stamp)) return
   archived.add(stamp)
+  if (archived.size > MAX_ARCHIVED_STAMPS) {
+    const oldest = archived.values().next().value
+    if (oldest !== undefined) archived.delete(oldest)
+  }
 
   const grouped = group(lines, maxCharsPerLayer)
-  for (const [layer, text] of grouped) {
+  for (const { layer, text, part } of grouped) {
     if (text.length === 0) continue
-    await client.callTool(
-      'ctx_index',
-      { content: segmentCjk(render(text)), source: `session/${key}/${layer}` },
-      new AbortController().signal,
-    )
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-context-archive-'))
+    const file = join(dir, `${layer}.txt`)
+    try {
+      // Index by path: the payload stays on disk instead of riding in MCP JSON.
+      // Segment before writing so FTS5 still sees one token per CJK character.
+      writeFileSync(file, segmentCjk(text), 'utf8')
+      await client.callTool(
+        'ctx_index',
+        { path: file, source: `session/${key}/${layer}${part > 1 ? `/part-${part}` : ''}` },
+        new AbortController().signal,
+      )
+    } catch {
+      // Best-effort: a failed index must not break the compaction path.
+    } finally {
+      try { rmSync(dir, { recursive: true, force: true }) } catch {}
+    }
   }
 }
 
-/** Split archived lines into one text body per layer, respecting the size guard. */
-function group(lines: readonly ArchivedLine[], maxChars: number): Map<LayerName, string> {
-  const out = new Map<LayerName, string>()
+/** Split archived lines into one body per layer, spilling oversized layers into parts. */
+function group(lines: readonly ArchivedLine[], maxChars: number): Array<{ layer: LayerName; text: string; part: number }> {
+  const out: Array<{ layer: LayerName; text: string; part: number }> = []
+  const current = new Map<LayerName, string>()
+  const partCount = new Map<LayerName, number>()
   for (const line of lines) {
-    const current = out.get(line.layer) ?? ''
-    if (current.length >= maxChars) continue
-    const next = current.length === 0 ? line.text : `${current}\n\n${line.text}`
-    out.set(line.layer, next.length > maxChars ? next.slice(0, maxChars) : next)
+    const prior = current.get(line.layer) ?? ''
+    const candidate = prior.length === 0 ? line.text : `${prior}\n\n${line.text}`
+    if (candidate.length <= maxChars) {
+      current.set(line.layer, candidate)
+      continue
+    }
+    // Emit the accumulated part instead of silently dropping the rest of the layer.
+    if (prior.length > 0) {
+      const part = (partCount.get(line.layer) ?? 0) + 1
+      partCount.set(line.layer, part)
+      out.push({ layer: line.layer, text: prior, part })
+    }
+    current.set(line.layer, line.text.slice(0, maxChars))
+  }
+  for (const [layer, text] of current) {
+    if (text.length === 0) continue
+    const part = (partCount.get(layer) ?? 0) + 1
+    out.push({ layer, text, part })
   }
   return out
 }
@@ -232,12 +260,13 @@ function group(lines: readonly ArchivedLine[], maxChars: number): Map<LayerName,
  * concrete value, which is promoted to `finding` so conclusions the assistant
  * reached are searchable beside the evidence.
  */
-export function classify(events: readonly SessionEventLike[]): ArchivedLine[] {
+export function classify(events: readonly SessionEventLike[], injectedMarkers: readonly string[] = DEFAULT_INJECTED_MARKERS): ArchivedLine[] {
+  const isInjected = buildInjectedMatcher(injectedMarkers)
   const lines: ArchivedLine[] = []
   for (const event of events) {
     const text = textOf(event)
     if (text.length === 0) continue
-    if (isInjectedContext(text)) continue
+    if (isInjected(text)) continue
     const layer = layerOf(event.type, text)
     if (layer === undefined) continue
     lines.push({ layer, text: `${heading(event, layer)}\n${text}` })
@@ -267,19 +296,24 @@ export function classify(events: readonly SessionEventLike[]): ArchivedLine[] {
  * A body qualifies only when an injected marker *starts* the message, so a
  * user who quotes one of these tags mid-sentence is still archived.
  */
-export function isInjectedContext(text: string): boolean {
-  return INJECTED_CONTEXT_PATTERN.test(text)
+export const DEFAULT_INJECTED_MARKERS = [
+  '<current_runtime_context', '<active_memory', '<system-reminder', '<resume_snapshot',
+  '<openviking-context', '[SCHEDULE REMINDER BATCH]', 'Current runtime context',
+  'The available skill catalog changed', 'Time sampled while preparing turn',
+] as const
+
+/** Leading-marker matcher: only a marker at the very start counts as injected. */
+function buildInjectedMatcher(markers: readonly string[]): (text: string) => boolean {
+  return (text: string): boolean => {
+    const trimmed = text.trimStart()
+    return markers.some(marker => trimmed.startsWith(marker))
+  }
 }
 
-const INJECTED_CONTEXT_PATTERN = new RegExp(
-  '^\\s*(?:' +
-    '<(?:current_runtime_context|active_memory|system-reminder|resume_snapshot|openviking-context)\\b' +
-    '|\\[SCHEDULE REMINDER BATCH\\]' +
-    '|Current runtime context\\b' +
-    '|The available skill catalog changed\\b' +
-    '|Time sampled while preparing turn\\b' +
-    ')',
-)
+/** Backward-compatible single-shot check used by callers and smoke tests. */
+export function isInjectedContext(text: string, markers: readonly string[] = DEFAULT_INJECTED_MARKERS): boolean {
+  return buildInjectedMatcher(markers)(text)
+}
 
 /** Return the layer for one event, or undefined when it carries no transcript value. */
 function layerOf(type: string, text: string): LayerName | undefined {
@@ -301,10 +335,10 @@ function layerOf(type: string, text: string): LayerName | undefined {
  */
 export function statesAConcreteValue(text: string): boolean {
   return (
-    /\d+\s*(ms|s|m|h|kb|mb|gb|%|个|次|行|条|秒|分|小时)/i.test(text) ||
+    /\b\d+(?:\.\d+)?\s*(ms|sec|kb|mb|gb|%|个|次|行|条|秒|分钟|小时)\b/i.test(text) ||
     /\b[A-Za-z]:[\\/]|\/(?:Users|home|var|etc|opt|tmp)\//.test(text) ||
-    /\b[A-Z]{2,}[_-]\d+\b|\b[a-z]+(?:[A-Z][a-z]+)+\b/.test(text) ||
-    /(根因|原因是|结果是|结论是|发现|定位到|确认了|实际上|真实值|上限为|下限为|等于|超过)/.test(text)
+    /\b[A-Z]{2,}[_-]\d+\b|\b[A-Z][a-z]+(?:[A-Z][a-z]+)+\b/.test(text) ||
+    /(根因是|原因是|结论是|实际上是|上限为|下限为|等于)/.test(text)
   )
 }
 
@@ -325,11 +359,6 @@ export function textOf(event: SessionEventLike): string {
   const data = asRecord(event.data)
   if (data === undefined) return ''
 
-  if (event.type === 'tool/call') {
-    const name = typeof data.name === 'string' ? data.name : ''
-    const args = typeof data.arguments === 'string' ? data.arguments : ''
-    return name.length === 0 ? '' : `调用 ${name} ${clip(args, 240)}`.trim()
-  }
 
   const content = data.content ?? asRecord(data.message)?.content
   if (typeof content === 'string') return clip(content, 4_000)
@@ -355,10 +384,6 @@ function sessionId(session: SessionLike): string {
   return `seq${first}-${last}`
 }
 
-/** Render one layer body with a retrieval hint the model can act on. */
-export function render(text: string): string {
-  return text
-}
 
 function sha256Hex(value: string): string {
   return createHash('sha256').update(value).digest('hex')
@@ -371,7 +396,8 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 function clip(value: string, max: number): string {
-  const normalized = value.replace(/\s+/g, ' ').trim()
+  // Keep line structure: code blocks and JSON lose their meaning when flattened.
+  const normalized = value.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
   return normalized.length <= max ? normalized : `${normalized.slice(0, max - 1)}…`
 }
 

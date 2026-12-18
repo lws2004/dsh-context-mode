@@ -46,6 +46,8 @@ export class McpStdioClient {
   private nextId = 0
   private buffer = ''
   private closed = false
+  private restarts = 0
+  private readonly maxRestarts: number
   private readonly pending = new Map<number, PendingRequest>()
 
   /**
@@ -60,7 +62,10 @@ export class McpStdioClient {
     private readonly runtime = process.execPath,
     private readonly diagnose: (message: string) => void = () => {},
     private readonly args: readonly string[] = [],
-  ) {}
+    maxRestarts = 1,
+  ) {
+    this.maxRestarts = maxRestarts
+  }
 
   /** Start the child if it is not already running. */
   start(): void {
@@ -229,12 +234,18 @@ export class McpStdioClient {
 
   private fail(error: Error): void {
     this.child = undefined
-    this.closed = true
     for (const [id, pending] of this.pending) {
       this.pending.delete(id)
       pending.reject(error)
     }
     this.buffer = ''
+    // Explicit shutdown or exhausted retries leaves the client closed. A child
+    // crash instead gets one background restart + re-handshake, so a transient
+    // server exit cannot disable the bridge for the rest of the session.
+    if (this.closed || this.restarts >= this.maxRestarts) { this.closed = true; return }
+    this.restarts += 1
+    this.start()
+    this.initialize().catch(() => {})
   }
 }
 
